@@ -1,23 +1,31 @@
 .backdrop {
   position: fixed;
   inset: 0;
-  z-index: 55;
+  z-index: 60;
   background-color: var(--bg-overlay);
-  backdrop-filter: blur(4px);
+  backdrop-filter: blur(5px);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: 14px;
+  overflow-y: auto;
 }
 
 .modal {
   width: 100%;
-  max-width: 440px;
+  max-width: 470px;
+  max-height: 92dvh;
   background-color: var(--bg-surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   overflow: hidden;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+}
+
+.modalWide {
+  max-width: 780px;
 }
 
 .modalHeader {
@@ -27,6 +35,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-shrink: 0;
 }
 
 .modalTitle {
@@ -59,6 +68,7 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
+  overflow-y: auto;
 }
 
 .modeTabs {
@@ -71,12 +81,26 @@
   border-radius: var(--radius-sm);
 }
 
+.modeTabs3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  background-color: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
 .modeTab {
   height: 34px;
   border-radius: 4px;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
 }
 
 .modeTabActive {
@@ -111,6 +135,19 @@
   border-color: var(--accent-orange);
 }
 
+.infoBanner {
+  padding: 11px 13px;
+  border-radius: var(--radius-sm);
+  background-color: var(--accent-gold-dim);
+  border: 1px solid var(--border-gold);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.48;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
 .errorBanner {
   display: flex;
   align-items: center;
@@ -119,8 +156,68 @@
   border-radius: var(--radius-sm);
   background-color: var(--accent-red-dim);
   border: 1px solid var(--border-red);
-  color: #ff94a8;
+  color: #ff9eb2;
   font-size: 12px;
+}
+
+.successBanner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--accent-green-dim);
+  border: 1px solid var(--border-green);
+  color: var(--accent-green);
+  font-size: 12px;
+}
+
+.tierGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tierCard {
+  padding: 11px 10px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.tierCard:hover {
+  border-color: var(--border-strong);
+}
+
+.tierCardActive {
+  border-color: var(--accent-orange);
+  background-color: var(--accent-orange-dim);
+}
+
+.tierDuration {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.tierPrice {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--accent-gold);
+}
+
+.tierSub {
+  font-size: 11px;
+  color: var(--text-secondary);
+  line-height: 1.3;
 }
 
 .submitBtn {
@@ -128,7 +225,7 @@
   padding: 0 16px;
   border-radius: var(--radius-sm);
   background-color: var(--accent-orange);
-  color: #09090b;
+  color: #070709;
   font-family: var(--font-display);
   font-size: 13px;
   font-weight: 700;
@@ -145,11 +242,39 @@
 
 .submitBtnGreen {
   background-color: var(--accent-green);
-  color: #04120c;
+  color: #03150b;
 }
 
 .submitBtnGreen:hover:not(:disabled) {
   background-color: var(--accent-green-hover);
+}
+
+.submitBtnGold {
+  background-color: var(--accent-gold);
+  color: #070709;
+}
+
+.submitBtnGold:hover:not(:disabled) {
+  background-color: var(--accent-gold-hover);
+}
+
+.secondaryBtn {
+  height: 38px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.secondaryBtn:hover:not(:disabled) {
+  border-color: var(--accent-orange);
 }
 
 .dangerOutlineBtn {
@@ -158,7 +283,7 @@
   border-radius: var(--radius-sm);
   background-color: var(--accent-red-dim);
   border: 1px solid var(--border-red);
-  color: #ff94a8;
+  color: #ff9eb2;
   font-size: 13px;
   font-weight: 600;
   display: inline-flex;
@@ -228,6 +353,24 @@
   font-size: 16px;
   font-weight: 700;
   color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ownerTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background-color: var(--accent-gold-dim);
+  border: 1px solid var(--border-gold);
+  color: var(--accent-gold);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
 }
 
 .accountMeta {
@@ -251,6 +394,12 @@
 .statsGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.statsGrid4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -292,4 +441,95 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
+}
+
+.adminList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 290px;
+  overflow-y: auto;
+}
+
+.adminRow {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.adminRowTitle {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.adminRowMeta {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.adminMiniActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.miniBtn {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 4px;
+  background-color: var(--bg-inset);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.miniBtn:hover:not(:disabled) {
+  border-color: var(--accent-orange);
+}
+
+.miniBtnDanger {
+  border-color: var(--border-red);
+  background-color: var(--accent-red-dim);
+  color: #ff9eb2;
+}
+
+.miniBtnGold {
+  border-color: var(--border-gold);
+  background-color: var(--accent-gold-dim);
+  color: var(--accent-gold);
+}
+
+.checkRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+@media (max-width: 600px) {
+  .tierGrid,
+  .statsGrid4 {
+    grid-template-columns: 1fr;
+  }
+
+  .statsGrid {
+    grid-template-columns: 1fr 1fr;
+  }
 }

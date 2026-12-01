@@ -1,4 +1,4 @@
-import { Clock, Flame, LogIn, LogOut, Ticket, User, Users } from 'lucide-react';
+import { Clock, Crown, Eye, Flame, LogIn, LogOut, Shield, Ticket, User } from 'lucide-react';
 import type { PublicUser, ServerStateSnapshot } from '../../shared/types';
 import styles from './HeaderBar.module.css';
 
@@ -9,6 +9,7 @@ interface HeaderBarProps {
   user: PublicUser | null;
   onOpenAuth: () => void;
   onOpenAccount: () => void;
+  onOpenAdmin: () => void;
   onLogout: () => void;
 }
 
@@ -26,12 +27,14 @@ export function HeaderBar({
   user,
   onOpenAuth,
   onOpenAccount,
+  onOpenAdmin,
   onLogout,
 }: HeaderBarProps) {
   const session = state?.session;
   const isGrace = session?.phase === 'grace';
   const isPlaying = session?.phase === 'playing';
   const isCritical = isPlaying && remainingSec > 0 && remainingSec <= 15;
+  const isOwner = user?.role === 'owner';
 
   return (
     <header className={styles.header}>
@@ -54,9 +57,9 @@ export function HeaderBar({
             ·
           </span>
           <span className={`${styles.metaCounter} tabular`}>
-            <Users size={13} />
+            <Eye size={13} color="var(--accent-green)" />
             <span>{state?.onlineCount ?? 1}</span>
-            <span className={styles.hideMobile}>online</span>
+            <span className={styles.hideMobile}>assistindo</span>
           </span>
           <span className={`${styles.sep} ${styles.hideMobile}`} aria-hidden="true">
             ·
@@ -72,6 +75,12 @@ export function HeaderBar({
           <span>Jogando:</span>
           <span className={styles.sessionHighlight}>
             {session?.activeUsername || 'Sala livre'}
+            {session?.activeUserRole === 'owner' && (
+              <span className={styles.ownerChip}>
+                <Crown size={10} />
+                <span>Dono</span>
+              </span>
+            )}
           </span>
         </div>
 
@@ -98,15 +107,41 @@ export function HeaderBar({
       </div>
 
       <div className={styles.accountZone}>
+        {isOwner ? (
+          <button
+            type="button"
+            className={styles.ownerAdminBtn}
+            onClick={onOpenAdmin}
+            title="Abrir Painel Administrativo"
+          >
+            <Crown size={14} />
+            <span className={styles.hideMobile}>Painel Dono</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={styles.ghostIconBtn}
+            onClick={onOpenAdmin}
+            title="Acesso Dono / Admin"
+            aria-label="Acesso administrativo"
+          >
+            <Shield size={14} />
+          </button>
+        )}
+
         {user ? (
           <>
             <button
               type="button"
-              className={styles.accountBtn}
+              className={`${styles.accountBtn} ${isOwner ? styles.accountBtnOwner : ''}`}
               onClick={onOpenAccount}
               title="Abrir Minha Conta"
             >
-              <User size={14} className={styles.accountIcon} />
+              {isOwner ? (
+                <Crown size={14} color="var(--accent-gold)" />
+              ) : (
+                <User size={14} className={styles.accountIcon} />
+              )}
               <span className={styles.usernameText}>{user.username}</span>
               <span className={`${styles.passBadge} tabular`}>
                 <Ticket size={12} />

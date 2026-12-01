@@ -1,22 +1,13 @@
-import { useState } from 'react';
 import {
-  BellRing,
   ClockPlus,
-  HeartHandshake,
+  Crown,
   LogOut,
   Play,
-  Skull,
+  ShieldCheck,
   Ticket,
   Users,
-  Volume2,
-  Zap,
 } from 'lucide-react';
-import {
-  INTERACTION_CATALOG,
-  type InteractionCategory,
-  type PublicUser,
-  type ServerStateSnapshot,
-} from '../../shared/types';
+import type { PublicUser, ServerStateSnapshot } from '../../shared/types';
 import { formatCountdown } from './HeaderBar';
 import styles from './InteractionDeck.module.css';
 
@@ -29,8 +20,8 @@ interface InteractionDeckProps {
   onJoinQueue: (type: 'free' | 'pass') => void;
   onLeaveQueue: () => void;
   onClaimTurn: () => void;
-  onTriggerInteraction: (category: InteractionCategory, actionKey: string) => void;
-  onOpenPayment: (kind: 'extension_1m' | 'vip_pass') => void;
+  onOpenPriorityPass: () => void;
+  onOpenExtension: () => void;
 }
 
 export function InteractionDeck({
@@ -42,196 +33,149 @@ export function InteractionDeck({
   onJoinQueue,
   onLeaveQueue,
   onClaimTurn,
-  onTriggerInteraction,
-  onOpenPayment,
+  onOpenPriorityPass,
+  onOpenExtension,
 }: InteractionDeckProps) {
-  const [activeCategory, setActiveCategory] = useState<InteractionCategory>('troll');
-
   const queue = state?.queue || [];
   const session = state?.session;
   const userQueueEntry = user ? queue.find((q) => q.userId === user.id) : null;
   const isFirstInGrace =
-    Boolean(user) &&
-    session?.phase === 'grace' &&
-    session.activePlayerId === user?.id;
+    Boolean(user) && session?.phase === 'grace' && session.activePlayerId === user?.id;
   const isPlayingNow =
-    Boolean(user) &&
-    session?.phase === 'playing' &&
-    session.activePlayerId === user?.id;
+    Boolean(user) && session?.phase === 'playing' && session.activePlayerId === user?.id;
 
-  const filteredItems = INTERACTION_CATALOG.filter((item) => item.category === activeCategory);
-
-  const handleInteractionClick = (category: InteractionCategory, actionKey: string) => {
-    if (!user) {
-      onRequireAuth();
-      return;
-    }
-    onTriggerInteraction(category, actionKey);
-  };
+  const storedPasses = user?.passInventory || [];
 
   return (
-    <section className={styles.deck} aria-label="Fila de controle e interações da gameplay">
-      <div className={styles.queueControls}>
+    <section className={styles.deck} aria-label="Controle de fila e prioridade">
+      <div className={styles.infoColumn}>
         <div className={styles.queueHeadline}>
           <h3 className={styles.deckTitle}>Controle de Fila e Turno</h3>
           {userQueueEntry && (
-            <span className={styles.queuePositionTag}>
-              Posição #{userQueueEntry.position}
-            </span>
+            <span className={styles.queuePositionTag}>Posição #{userQueueEntry.position}</span>
           )}
         </div>
 
         <p className={styles.queueDesc}>
-          {isFirstInGrace
-            ? `Sua vez chegou. Assuma o controle em ${formatCountdown(remainingSec)} antes da passagem de turno.`
-            : isPlayingNow
-              ? `Você está no comando da gameplay (${formatCountdown(remainingSec)} restantes).`
-              : userQueueEntry
-                ? `Aguardando na fila (${userQueueEntry.type === 'pass' ? 'Passe Prioritário' : 'Gratuita'}).`
-                : 'Fila gratuita (3m base / até 10m) ou Passe Prioritário (10m e fura fila).'}
+          {isFirstInGrace ? (
+            `Sua vez chegou! Assuma o controle em ${formatCountdown(remainingSec)} ou a vez passa (passe guardado não é perdido).`
+          ) : isPlayingNow ? (
+            `Você está no comando da gameplay agora (${formatCountdown(remainingSec)} restantes).`
+          ) : userQueueEntry ? (
+            `Você está na fila ${
+              userQueueEntry.type === 'pass'
+                ? `Prioritária (${userQueueEntry.passMinutes ?? 20} min)`
+                : 'Gratuita da comunidade'
+            }.`
+          ) : (
+            'Jogue de graça pela fila da comunidade ou entre na Fila Prioritária (#2 logo após quem está jogando) via Pix ou Cartão.'
+          )}
         </p>
 
-        <div className={styles.actionStack}>
-          {isFirstInGrace && (
-            <button
-              type="button"
-              className={styles.btnPrimaryGreen}
-              disabled={busyAction === 'claim'}
-              onClick={onClaimTurn}
-            >
-              <Play size={15} />
-              <span>{busyAction === 'claim' ? 'Assumindo...' : 'Assumir Controle Agora'}</span>
-            </button>
-          )}
+        {storedPasses.length > 0 && (
+          <div className={styles.passInventoryStrip}>
+            <Ticket size={13} color="var(--accent-gold)" />
+            <span>
+              Passes guardados na conta: {storedPasses.map((m) => `${m} min`).join(' · ')}
+            </span>
+          </div>
+        )}
 
-          {!userQueueEntry && (
-            <div className={styles.actionRow}>
-              <button
-                type="button"
-                className={styles.btnSecondary}
-                disabled={busyAction === 'join_free'}
-                onClick={() => (user ? onJoinQueue('free') : onRequireAuth())}
-              >
-                <Users size={14} />
-                <span>Fila Gratuita</span>
-              </button>
-
-              {user && user.passes > 0 ? (
-                <button
-                  type="button"
-                  className={styles.btnPrimaryOrange}
-                  disabled={busyAction === 'join_pass'}
-                  onClick={() => onJoinQueue('pass')}
-                >
-                  <Ticket size={14} />
-                  <span>Usar Passe ({user.passes})</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className={styles.btnPrimaryGold}
-                  onClick={() => (user ? onOpenPayment('vip_pass') : onRequireAuth())}
-                >
-                  <Ticket size={14} />
-                  <span>Passe R$ 9,90</span>
-                </button>
+        {session?.activeUsername && (
+          <div className={styles.activeBanner}>
+            <ShieldCheck size={14} color="var(--accent-green)" />
+            <span>
+              Jogando agora: <strong>{session.activeUsername}</strong>
+              {session.activeUserRole === 'owner' && (
+                <span className={styles.ownerInlineTag}>
+                  <Crown size={11} />
+                  <span>Dono</span>
+                </span>
               )}
-            </div>
-          )}
+            </span>
+          </div>
+        )}
+      </div>
 
+      <div className={styles.actionsColumn}>
+        {isFirstInGrace && (
+          <button
+            type="button"
+            className={styles.btnPrimaryGreen}
+            disabled={busyAction === 'claim'}
+            onClick={onClaimTurn}
+          >
+            <Play size={15} />
+            <span>{busyAction === 'claim' ? 'Assumindo...' : 'Assumir Controle Agora'}</span>
+          </button>
+        )}
+
+        {!userQueueEntry && (
           <div className={styles.actionRow}>
             <button
               type="button"
-              className={styles.btnExtend}
-              disabled={session?.phase !== 'playing'}
-              onClick={() => (user ? onOpenPayment('extension_1m') : onRequireAuth())}
+              className={styles.btnSecondary}
+              disabled={busyAction === 'join_free'}
+              onClick={() => (user ? onJoinQueue('free') : onRequireAuth())}
             >
-              <ClockPlus size={14} />
-              <span>+1 min (R$ 2,00)</span>
+              <Users size={15} />
+              <span>Fila Gratuita</span>
             </button>
 
-            {userQueueEntry ? (
+            {storedPasses.length > 0 ? (
               <button
                 type="button"
-                className={styles.btnLeave}
-                disabled={busyAction === 'leave'}
-                onClick={onLeaveQueue}
+                className={styles.btnPrimaryOrange}
+                disabled={busyAction === 'join_pass'}
+                onClick={() => onJoinQueue('pass')}
               >
-                <LogOut size={14} />
-                <span>{isPlayingNow ? 'Encerrar Vez' : 'Sair da Fila'}</span>
+                <Ticket size={15} />
+                <span>Usar Passe ({storedPasses[0]} min)</span>
               </button>
             ) : (
               <button
                 type="button"
-                className={styles.btnSecondary}
-                onClick={() => (user ? onOpenPayment('vip_pass') : onRequireAuth())}
+                className={styles.btnPrimaryGold}
+                onClick={() => (user ? onOpenPriorityPass() : onRequireAuth())}
               >
-                <Ticket size={14} />
-                <span>Comprar Passe</span>
+                <Ticket size={15} />
+                <span>Fila Prioritária</span>
               </button>
             )}
           </div>
-        </div>
-      </div>
+        )}
 
-      <div className={styles.interactionsArea}>
-        <div className={styles.interactionsHeader}>
-          <h3 className={styles.deckTitle}>Interações na Gameplay</h3>
+        <div className={styles.actionRow}>
+          <button
+            type="button"
+            className={styles.btnExtend}
+            disabled={session?.phase !== 'playing'}
+            onClick={() => (user ? onOpenExtension() : onRequireAuth())}
+          >
+            <ClockPlus size={14} />
+            <span>+1 min (R$ 2,00)</span>
+          </button>
 
-          <div className={styles.categoryTabs} role="tablist" aria-label="Categorias de interação">
+          {userQueueEntry ? (
             <button
               type="button"
-              role="tab"
-              aria-selected={activeCategory === 'troll'}
-              className={`${styles.catTab} ${activeCategory === 'troll' ? styles.catTabTrollActive : ''}`}
-              onClick={() => setActiveCategory('troll')}
+              className={styles.btnLeave}
+              disabled={busyAction === 'leave'}
+              onClick={onLeaveQueue}
             >
-              <Skull size={14} />
-              <span>Trollar a gameplay</span>
+              <LogOut size={14} />
+              <span>{isPlayingNow ? 'Encerrar Vez' : 'Sair da Fila'}</span>
             </button>
-
+          ) : (
             <button
               type="button"
-              role="tab"
-              aria-selected={activeCategory === 'scare_sound'}
-              className={`${styles.catTab} ${activeCategory === 'scare_sound' ? styles.catTabSoundActive : ''}`}
-              onClick={() => setActiveCategory('scare_sound')}
+              className={styles.btnSecondary}
+              onClick={() => (user ? onOpenPriorityPass() : onRequireAuth())}
             >
-              <Volume2 size={14} />
-              <span>Susto / música / som</span>
+              <Ticket size={14} />
+              <span>Ver Planos de Passe</span>
             </button>
-
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeCategory === 'support'}
-              className={`${styles.catTab} ${activeCategory === 'support' ? styles.catTabSupportActive : ''}`}
-              onClick={() => setActiveCategory('support')}
-            >
-              <HeartHandshake size={14} />
-              <span>Contribuir com a gameplay</span>
-            </button>
-          </div>
-        </div>
-
-        <div className={styles.actionGrid}>
-          {filteredItems.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              className={styles.interactionBtn}
-              disabled={busyAction === item.key}
-              onClick={() => handleInteractionClick(item.category, item.key)}
-            >
-              <span className={styles.interactionLabel}>
-                {item.category === 'troll' && <Zap size={13} color="var(--accent-red)" />}
-                {item.category === 'scare_sound' && <BellRing size={13} color="var(--accent-gold)" />}
-                {item.category === 'support' && <HeartHandshake size={13} color="var(--accent-green)" />}
-                <span>{item.label}</span>
-              </span>
-              <span className={styles.interactionDesc}>{item.description}</span>
-            </button>
-          ))}
+          )}
         </div>
       </div>
     </section>

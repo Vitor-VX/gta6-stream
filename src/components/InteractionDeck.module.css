@@ -4,18 +4,16 @@
   border-radius: var(--radius-lg);
   padding: 14px 16px;
   display: grid;
-  grid-template-columns: 300px 1fr;
+  grid-template-columns: 1.15fr 1fr;
   gap: 18px;
-  align-items: stretch;
+  align-items: center;
 }
 
-.queueControls {
+.infoColumn {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 10px;
-  padding-right: 18px;
-  border-right: 1px solid var(--border-subtle);
+  gap: 8px;
+  min-width: 0;
 }
 
 .queueHeadline {
@@ -43,10 +41,47 @@
 .queueDesc {
   font-size: 12px;
   color: var(--text-secondary);
-  line-height: 1.45;
+  line-height: 1.48;
 }
 
-.actionStack {
+.passInventoryStrip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--accent-gold-dim);
+  border: 1px solid var(--border-gold);
+  color: var(--accent-gold);
+  font-size: 12px;
+  font-weight: 600;
+  width: fit-content;
+}
+
+.activeBanner {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.ownerInlineTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background-color: var(--accent-gold-dim);
+  border: 1px solid var(--border-gold);
+  color: var(--accent-gold);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.actionsColumn {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -59,11 +94,11 @@
 }
 
 .btnPrimaryOrange {
-  height: 38px;
+  height: 40px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
   background-color: var(--accent-orange);
-  color: #09090b;
+  color: #070709;
   font-size: 12px;
   font-weight: 700;
   display: inline-flex;
@@ -79,11 +114,11 @@
 }
 
 .btnPrimaryGold {
-  height: 38px;
+  height: 40px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
   background-color: var(--accent-gold);
-  color: #09090b;
+  color: #070709;
   font-size: 12px;
   font-weight: 700;
   display: inline-flex;
@@ -99,11 +134,11 @@
 }
 
 .btnPrimaryGreen {
-  height: 40px;
+  height: 42px;
   padding: 0 14px;
   border-radius: var(--radius-sm);
   background-color: var(--accent-green);
-  color: #04120c;
+  color: #03150b;
   font-size: 13px;
   font-weight: 700;
   display: inline-flex;
@@ -119,7 +154,7 @@
 }
 
 .btnSecondary {
-  height: 38px;
+  height: 40px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
   background-color: var(--bg-elevated);
@@ -158,7 +193,7 @@
 }
 
 .btnExtend:hover:not(:disabled) {
-  background-color: rgba(0, 230, 118, 0.22);
+  background-color: rgba(0, 245, 122, 0.24);
 }
 
 .btnLeave {
@@ -167,7 +202,7 @@
   border-radius: var(--radius-sm);
   background-color: var(--accent-red-dim);
   border: 1px solid var(--border-red);
-  color: #ff94a8;
+  color: #ff9eb2;
   font-size: 12px;
   font-weight: 600;
   display: inline-flex;
@@ -177,125 +212,16 @@
   white-space: nowrap;
 }
 
-.interactionsArea {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
-
-.interactionsHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.categoryTabs {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px;
-  background-color: var(--bg-inset);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  max-width: 100%;
-  overflow-x: auto;
-}
-
-.catTab {
-  height: 30px;
-  padding: 0 11px;
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-  transition: background-color var(--transition-fast), color var(--transition-fast);
-}
-
-.catTab:hover {
-  color: var(--text-primary);
-}
-
-.catTabTrollActive {
-  background-color: var(--accent-red-dim);
-  color: #ff8097;
-}
-
-.catTabSoundActive {
-  background-color: var(--accent-gold-dim);
-  color: var(--accent-gold);
-}
-
-.catTabSupportActive {
-  background-color: var(--accent-green-dim);
-  color: var(--accent-green);
-}
-
-.actionGrid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.interactionBtn {
-  padding: 10px 11px;
-  border-radius: var(--radius-sm);
-  background-color: var(--bg-elevated);
-  border: 1px solid var(--border-subtle);
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  text-align: left;
-  transition: border-color var(--transition-fast), transform var(--transition-fast);
-}
-
-.interactionBtn:hover:not(:disabled) {
-  border-color: var(--border-strong);
-  transform: translateY(-1px);
-}
-
-.interactionLabel {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-primary);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.interactionDesc {
-  font-size: 11px;
-  color: var(--text-muted);
-  line-height: 1.35;
-}
-
-@media (max-width: 1180px) {
+@media (max-width: 1080px) {
   .deck {
     grid-template-columns: 1fr;
-  }
-
-  .queueControls {
-    padding-right: 0;
-    padding-bottom: 14px;
-    border-right: none;
-    border-bottom: 1px solid var(--border-subtle);
+    gap: 12px;
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 560px) {
   .deck {
     padding: 12px;
     border-radius: var(--radius-md);
-  }
-
-  .actionGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

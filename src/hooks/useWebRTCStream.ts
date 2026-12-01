@@ -25,6 +25,7 @@ export interface PipelineTelemetry {
   jitterMs: number;
   packetsLost: number;
   packetsReceived: number;
+  packetLossPct: number;
   decodeMs: number;
   jitterBufferMs: number;
   maxJitterBufferMs: number;
@@ -104,7 +105,7 @@ export function useWebRTCStream({
 }: UseWebRTCStreamOptions) {
   const [videoPhase, setVideoPhase] = useState<VideoPhase>('idle');
   const [inputPhase, setInputPhase] = useState<InputPhase>('disconnected');
-  const [statusDetail, setStatusDetail] = useState<string>('Aguardando inicialização da transmissão');
+  const [statusDetail, setStatusDetail] = useState<string>('Procurando sinal da transmissão...');
   const [telemetry, setTelemetry] = useState<PipelineTelemetry>({
     captureMs: 0,
     maxCaptureMs: 0,
@@ -116,6 +117,7 @@ export function useWebRTCStream({
     jitterMs: 0,
     packetsLost: 0,
     packetsReceived: 0,
+    packetLossPct: 0,
     decodeMs: 0,
     jitterBufferMs: 0,
     maxJitterBufferMs: 0,
@@ -149,6 +151,7 @@ export function useWebRTCStream({
   // Telemetry accumulators
   const prevDecodeRef = useRef({ time: 0, frames: 0 });
   const prevJbRef = useRef({ delay: 0, emitted: 0 });
+  const prevPacketsRef = useRef({ lost: 0, received: 0, smoothedPct: 0 });
   const telemetryRef = useRef<PipelineTelemetry>(telemetry);
   telemetryRef.current = telemetry;
 
@@ -522,9 +525,8 @@ export function useWebRTCStream({
     }
 
     setVideoPhase('connecting');
-    setStatusDetail('Verificando túnel WHEP (/cs2/whep)...');
+    setStatusDetail('Procurando conexão com o servidor de streaming...');
 
-    // Probe proxy first, then direct origin if needed
     let targetWhepUrl = '/cs2/whep';
     const proxyReachable = await probeWhepEndpoint('/cs2/whep');
     if (!proxyReachable) {
@@ -534,9 +536,8 @@ export function useWebRTCStream({
         targetWhepUrl = directUrl;
       } else {
         setVideoPhase('standby');
-        setStatusDetail(
-          'Servidor WHEP (trediogold.online) offline ou aguardando stream. Fila, chat e interações continuam ativos.'
-        );
+        setStatusDetail('Procurando sinal da transmissão... Reconectando automaticamente.');
+        videoReconnectRef.current = window.setTimeout(() => void startVideo(), 4000);
         return;
       }
     }
@@ -545,6 +546,7 @@ export function useWebRTCStream({
     videoPeerRef.current = peer;
     prevDecodeRef.current = { time: 0, frames: 0 };
     prevJbRef.current = { delay: 0, emitted: 0 };
+    prevPacketsRef.current = { lost: 0, received: 0, smoothedPct: 0 };
 
     peer.addTransceiver('video', { direction: 'recvonly' });
     peer.addTransceiver('audio', { direction: 'recvonly' });
@@ -584,19 +586,19 @@ export function useWebRTCStream({
       }
 
       setVideoPhase('live');
-      setStatusDetail('Transmissão WebRTC WHEP conectada');
+      setStatusDetail('Transmissão WebRTC conectada');
     };
 
     peer.onconnectionstatechange = () => {
       if (videoPeerRef.current !== peer) return;
       if (peer.connectionState === 'connected') {
         setVideoPhase('live');
-        setStatusDetail('Transmissão WebRTC WHEP conectada');
+        setStatusDetail('Transmissão WebRTC conectada');
       } else if (peer.connectionState === 'failed' || peer.connectionState === 'disconnected') {
         setVideoPhase('standby');
-        setStatusDetail('Vídeo desconectado — reconectando...');
+        setStatusDetail('Conexão oscilou — procurando servidor automaticamente...');
         if (videoReconnectRef.current) window.clearTimeout(videoReconnectRef.current);
-        videoReconnectRef.current = window.setTimeout(() => void startVideo(), 1200);
+        videoReconnectRef.current = window.setTimeout(() => void startVideo(), 2000);
       }
     };
 
@@ -632,7 +634,8 @@ export function useWebRTCStream({
         videoPeerRef.current = null;
       }
       setVideoPhase('standby');
-      setStatusDetail('Canal WHEP em standby. Clique em Reconectar quando a origem estiver transmitindo.');
+      setStatusDetail('Aguardando retorno da transmissão... Reconectando automaticamente.');
+      videoReconnectRef.current = window.setTimeout(() => void startVideo(), 4000);
     }
   }, [enabled, videoRef]);
 
@@ -692,7 +695,7 @@ export function useWebRTCStream({
     };
   }, [enabled, videoRef]);
 
-  // Poll /api/metrics, DataChannel ping, and WebRTC getStats()
+  // Poll /api/metrics, DataChannel ping, and WebRTC getStats() with rolling packet loss %
   useEffect(() => {
     if (!enabled) return;
 
@@ -776,6 +779,22 @@ export function useWebRTCStream({
           }
         });
 
+        // Calculate instantaneous rolling packet loss % over current 500ms interval
+        const dLost = Math.max(0, nextLost - prevPacketsRef.current.lost);
+        const dRecv = Math.max(0, nextReceived - prevPacketsRef.current.received);
+        const intervalTotal = dLost + dRecv;
+        const instantLoss = intervalTotal > 0 ? (dLost / intervalTotal) * 100 : 0;
+        const smoothedLoss =
+          instantLoss > 0
+            ? Math.min(100, prevPacketsRef.current.smoothedPct * 0.4 + instantLoss * 0.6)
+            : prevPacketsRef.current.smoothedPct * 0.65;
+
+        prevPacketsRef.current = {
+          lost: nextLost,
+          received: nextReceived,
+          smoothedPct: smoothedLoss < 0.08 ? 0 : smoothedLoss,
+        };
+
         const totalPipeline =
           telemetryRef.current.captureMs +
           telemetryRef.current.pipeMs +
@@ -791,6 +810,7 @@ export function useWebRTCStream({
           jitterMs: nextJitter,
           packetsLost: nextLost,
           packetsReceived: nextReceived,
+          packetLossPct: Number(prevPacketsRef.current.smoothedPct.toFixed(1)),
           decodeMs: nextDecode,
           jitterBufferMs: nextJb,
           maxJitterBufferMs: nextMaxJb,

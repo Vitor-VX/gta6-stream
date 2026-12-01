@@ -3,11 +3,11 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
-  Flame,
+  Crown,
   Gauge,
   ListOrdered,
+  Loader2,
   MessageSquare,
-  Music,
   Play,
   Ticket,
   Trophy,
@@ -15,21 +15,18 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
-import type {
-  GameplayInteractionEvent,
-  InteractionCategory,
-  PublicUser,
-} from '../shared/types';
+import type { PublicUser } from '../shared/types';
 import styles from './App.module.css';
 import { AccountModal } from './components/AccountModal';
+import { AdminModal } from './components/AdminModal';
 import { AuthModal } from './components/AuthModal';
 import { CommunitySidebar, type SidebarTab } from './components/CommunitySidebar';
 import { GateOverlay } from './components/GateOverlay';
 import { formatCountdown, HeaderBar } from './components/HeaderBar';
 import { InteractionDeck } from './components/InteractionDeck';
-import { PaymentModal } from './components/PaymentModal';
+import { PriorityPassModal } from './components/PriorityPassModal';
 import { StreamPlayer } from './components/StreamPlayer';
-import { useStreamSocket } from './hooks/useStreamSocket';
+import { useStreamSocket, type PassRefundInfo } from './hooks/useStreamSocket';
 import {
   apiRequest,
   getControlToken,
@@ -39,27 +36,31 @@ import {
 } from './utils/api';
 import { soundEngine } from './utils/soundEngine';
 
-type MobileTab = 'interactions' | SidebarTab;
-
 export default function App() {
   const [gateVerified, setGateVerified] = useState(false);
   const [user, setUser] = useState<PublicUser | null>(null);
   const [controlTokenState, setControlTokenState] = useState<string | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showAccountModal, setShowAccountModal] = useState(false);
-  const [paymentKind, setPaymentKind] = useState<'extension_1m' | 'vip_pass' | null>(null);
+  const [showAdminModal, setShowAdminModal] = useState(false);
+  const [paymentModalKind, setPaymentModalKind] = useState<'pass_20m' | 'extension_1m' | null>(
+    null
+  );
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
-  const [lastInteraction, setLastInteraction] = useState<GameplayInteractionEvent | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [mobileTab, setMobileTab] = useState<MobileTab>('interactions');
-  const [streamMetrics, setStreamMetrics] = useState<{ fps: number; pingMs: number }>({
+  const [mobileTab, setMobileTab] = useState<SidebarTab>('chat');
+  const [streamMetrics, setStreamMetrics] = useState<{
+    fps: number;
+    pingMs: number;
+    packetLossPct: number;
+  }>({
     fps: 0,
     pingMs: 0,
+    packetLossPct: 0,
   });
 
   const prevGracePlayerRef = useRef<string | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
 
   // Restore logged-in user session automatically on boot / F5
   useEffect(() => {
@@ -109,18 +110,26 @@ export default function App() {
     []
   );
 
-  const handleInteractionEvent = useCallback((event: GameplayInteractionEvent) => {
-    setLastInteraction(event);
-    if (toastTimerRef.current) {
-      window.clearTimeout(toastTimerRef.current);
-    }
-    toastTimerRef.current = window.setTimeout(() => {
-      setLastInteraction(null);
-    }, 4500);
+  const handlePassRefunded = useCallback((info: PassRefundInfo) => {
+    setUser((prev) =>
+      prev
+        ? {
+            ...prev,
+            passes: info.passes,
+            passInventory: info.passInventory,
+          }
+        : prev
+    );
+    setNotice({
+      kind: 'success',
+      text: `Você manteve seu Passe Prioritário (${info.minutes} min) guardado na conta para a próxima vez.`,
+    });
   }, []);
 
   const {
     connected,
+    reconnecting,
+    reconnectAttempt,
     state,
     socketError,
     clearSocketError,
@@ -130,17 +139,15 @@ export default function App() {
     enabled: gateVerified,
     onControlReset: handleControlReset,
     onPaymentConfirmed: handlePaymentConfirmed,
-    onInteraction: handleInteractionEvent,
+    onPassRefunded: handlePassRefunded,
   });
 
-  // Keep WebSocket authenticated once user restores or enters stream
   useEffect(() => {
     if (gateVerified && connected && user) {
       syncAuth();
     }
   }, [gateVerified, connected, user, syncAuth]);
 
-  // Server-synced countdown tick
   useEffect(() => {
     const timer = window.setInterval(() => {
       setNowMs(Date.now());
@@ -148,7 +155,6 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, []);
 
-  // Surface WebSocket validation errors cleanly
   useEffect(() => {
     if (socketError) {
       setNotice({ kind: 'error', text: socketError });
@@ -156,7 +162,7 @@ export default function App() {
     }
   }, [socketError, clearSocketError]);
 
-  // Play turn-ready chime when user enters grace window as #1
+  // Play crisp turn-ready chime when user enters grace window as #1
   useEffect(() => {
     const session = state?.session;
     if (!session || !user) return;
@@ -167,8 +173,7 @@ export default function App() {
     ) {
       soundEngine.playTurnReadyCue();
     }
-    prevGracePlayerRef.current =
-      session.phase === 'grace' ? session.activePlayerId : null;
+    prevGracePlayerRef.current = session.phase === 'grace' ? session.activePlayerId : null;
   }, [state?.session, user]);
 
   // Recover Control JWT if logged-in user is already #1 active player
@@ -207,6 +212,7 @@ export default function App() {
   );
 
   const handleAuthenticated = (loggedUser: PublicUser) => {
+    soundEngine.unlock();
     setUser(loggedUser);
     syncAuth();
     setNotice({ kind: 'success', text: `Conectado como ${loggedUser.username}.` });
@@ -221,14 +227,22 @@ export default function App() {
   };
 
   const handleJoinQueue = async (type: 'free' | 'pass') => {
+    soundEngine.unlock();
     setBusyAction(type === 'pass' ? 'join_pass' : 'join_free');
     setNotice(null);
     try {
-      const res = await apiRequest<{ ok: boolean; passes: number }>('/api/queue/join', {
+      const res = await apiRequest<{
+        ok: boolean;
+        passes: number;
+        passInventory: number[];
+      }>('/api/queue/join', {
         method: 'POST',
         body: JSON.stringify({ type }),
       });
-      setUser((prev) => (prev ? { ...prev, passes: res.passes } : prev));
+      setUser((prev) =>
+        prev ? { ...prev, passes: res.passes, passInventory: res.passInventory || [] } : prev
+      );
+      soundEngine.playJoinQueueCue();
     } catch (err) {
       setNotice({
         kind: 'error',
@@ -240,11 +254,19 @@ export default function App() {
   };
 
   const handleLeaveQueue = async () => {
+    soundEngine.unlock();
     setBusyAction('leave');
     try {
-      await apiRequest('/api/queue/leave', { method: 'POST' });
+      const res = await apiRequest<{
+        ok: boolean;
+        passes: number;
+        passInventory: number[];
+      }>('/api/queue/leave', { method: 'POST' });
       setControlToken(null);
       setControlTokenState(null);
+      setUser((prev) =>
+        prev ? { ...prev, passes: res.passes, passInventory: res.passInventory || [] } : prev
+      );
     } catch (err) {
       setNotice({
         kind: 'error',
@@ -256,6 +278,7 @@ export default function App() {
   };
 
   const handleClaimTurn = async () => {
+    soundEngine.unlock();
     setBusyAction('claim');
     setNotice(null);
     try {
@@ -279,56 +302,34 @@ export default function App() {
     }
   };
 
-  const handleTriggerInteraction = async (
-    category: InteractionCategory,
-    actionKey: string
-  ) => {
-    setBusyAction(actionKey);
-    try {
-      await apiRequest('/api/interactions/trigger', {
-        method: 'POST',
-        body: JSON.stringify({ category, actionKey }),
-      });
-    } catch (err) {
-      setNotice({
-        kind: 'error',
-        text: err instanceof Error ? err.message : 'Aguarde o intervalo antes de interagir.',
-      });
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleRequestMusic = async (title: string, artist: string, sourceUrl: string) => {
-    try {
-      await apiRequest('/api/music/request', {
-        method: 'POST',
-        body: JSON.stringify({ title, artist, sourceUrl }),
-      });
-    } catch (err) {
-      setNotice({
-        kind: 'error',
-        text: err instanceof Error ? err.message : 'Erro ao pedir música.',
-      });
-    }
-  };
-
-  const handlePaid = (updatedPasses: number) => {
-    setUser((prev) => (prev ? { ...prev, passes: updatedPasses } : prev));
-  };
-
-  const handleMetricsUpdate = useCallback((metrics: { fps: number; pingMs: number }) => {
-    setStreamMetrics((prev) =>
-      prev.fps === metrics.fps && prev.pingMs === metrics.pingMs ? prev : metrics
+  const handlePaid = (updatedPasses: number, updatedInventory: number[]) => {
+    setUser((prev) =>
+      prev ? { ...prev, passes: updatedPasses, passInventory: updatedInventory } : prev
     );
-  }, []);
+  };
+
+  const handleMetricsUpdate = useCallback(
+    (metrics: { fps: number; pingMs: number; packetLossPct: number }) => {
+      setStreamMetrics((prev) =>
+        prev.fps === metrics.fps &&
+        prev.pingMs === metrics.pingMs &&
+        prev.packetLossPct === metrics.packetLossPct
+          ? prev
+          : metrics
+      );
+    },
+    []
+  );
 
   if (!gateVerified) {
     return (
       <GateOverlay
         user={user}
         onUserUpdated={setUser}
-        onVerified={() => setGateVerified(true)}
+        onVerified={() => {
+          soundEngine.unlock();
+          setGateVerified(true);
+        }}
       />
     );
   }
@@ -349,8 +350,19 @@ export default function App() {
         user={user}
         onOpenAuth={() => setShowAuthModal(true)}
         onOpenAccount={() => setShowAccountModal(true)}
+        onOpenAdmin={() => setShowAdminModal(true)}
         onLogout={handleLogout}
       />
+
+      {!connected && (
+        <div className={styles.reconnectBanner} role="status">
+          <Loader2 size={14} className={styles.spinIcon} />
+          <span>
+            Procurando conexão em tempo real com o servidor... Reconectando automaticamente
+            {reconnectAttempt > 1 ? ` (tentativa ${reconnectAttempt})` : ''}
+          </span>
+        </div>
+      )}
 
       {notice && (
         <div
@@ -378,13 +390,16 @@ export default function App() {
         <div className={styles.mainColumn}>
           <StreamPlayer
             gateVerified={gateVerified}
+            socketConnected={connected && !reconnecting}
+            onlineCount={state?.onlineCount ?? 1}
             canControl={canControl}
+            isOwner={user?.role === 'owner'}
             activeUsername={state?.session.activeUsername ?? null}
-            lastInteraction={lastInteraction}
+            adSettings={state?.adSettings}
             onMetricsUpdate={handleMetricsUpdate}
           />
 
-          {/* Mobile Quick Status Strip directly under video */}
+          {/* Mobile Quick Status & Queue Bar directly under video */}
           <section className={styles.mobileQuickStrip} aria-label="Resumo rápido da partida">
             <div className={styles.quickMetaRow}>
               <div className={styles.quickPlayer}>
@@ -392,6 +407,9 @@ export default function App() {
                 <strong className={styles.quickName}>
                   {session?.activeUsername || 'Sala livre'}
                 </strong>
+                {session?.activeUserRole === 'owner' && (
+                  <Crown size={12} color="var(--accent-gold)" />
+                )}
               </div>
 
               <div className={`${styles.quickMetrics} tabular`}>
@@ -403,6 +421,12 @@ export default function App() {
                   <Wifi size={12} color="var(--accent-gold)" />
                   <span>{streamMetrics.pingMs > 0 ? `${streamMetrics.pingMs}ms` : '--ms'}</span>
                 </span>
+                {streamMetrics.packetLossPct >= 1.5 && (
+                  <span className={styles.quickLossWarn}>
+                    <AlertTriangle size={12} />
+                    <span>{streamMetrics.packetLossPct.toFixed(1)}%</span>
+                  </span>
+                )}
                 <span className={styles.quickTimer}>
                   <Clock size={12} />
                   <span>{session?.phase === 'idle' ? '--:--' : formatCountdown(remainingSec)}</span>
@@ -447,21 +471,23 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    className={styles.quickBtnOrange}
+                    className={styles.quickBtnGold}
                     disabled={busyAction === 'join_pass'}
                     onClick={() => {
                       if (!user) {
                         setShowAuthModal(true);
-                      } else if (user.passes > 0) {
+                      } else if (user.passInventory.length > 0) {
                         void handleJoinQueue('pass');
                       } else {
-                        setPaymentKind('vip_pass');
+                        setPaymentModalKind('pass_20m');
                       }
                     }}
                   >
                     <Ticket size={14} />
                     <span>
-                      {user && user.passes > 0 ? `Usar Passe (${user.passes})` : 'Passe R$ 9,90'}
+                      {user && user.passInventory.length > 0
+                        ? `Usar Passe (${user.passInventory[0]}m)`
+                        : 'Fila Prioritária'}
                     </span>
                   </button>
                 </>
@@ -469,28 +495,23 @@ export default function App() {
             </div>
           </section>
 
-          {/* Mobile Unified Navigation Bar */}
+          <div className={styles.desktopDeckWrap}>
+            <InteractionDeck
+              user={user}
+              state={state}
+              remainingSec={remainingSec}
+              busyAction={busyAction}
+              onRequireAuth={() => setShowAuthModal(true)}
+              onJoinQueue={(type) => void handleJoinQueue(type)}
+              onLeaveQueue={() => void handleLeaveQueue()}
+              onClaimTurn={() => void handleClaimTurn()}
+              onOpenPriorityPass={() => setPaymentModalKind('pass_20m')}
+              onOpenExtension={() => setPaymentModalKind('extension_1m')}
+            />
+          </div>
+
+          {/* Clean 3-Tab Mobile Navigation Bar */}
           <nav className={styles.mobileTabBar} aria-label="Navegação mobile">
-            <button
-              type="button"
-              className={`${styles.mobileTabBtn} ${
-                mobileTab === 'interactions' ? styles.mobileTabBtnActive : ''
-              }`}
-              onClick={() => setMobileTab('interactions')}
-            >
-              <Flame size={14} />
-              <span>Interações</span>
-            </button>
-            <button
-              type="button"
-              className={`${styles.mobileTabBtn} ${
-                mobileTab === 'queue' ? styles.mobileTabBtnActive : ''
-              }`}
-              onClick={() => setMobileTab('queue')}
-            >
-              <ListOrdered size={14} />
-              <span>Fila</span>
-            </button>
             <button
               type="button"
               className={`${styles.mobileTabBtn} ${
@@ -504,12 +525,12 @@ export default function App() {
             <button
               type="button"
               className={`${styles.mobileTabBtn} ${
-                mobileTab === 'music' ? styles.mobileTabBtnActive : ''
+                mobileTab === 'queue' ? styles.mobileTabBtnActive : ''
               }`}
-              onClick={() => setMobileTab('music')}
+              onClick={() => setMobileTab('queue')}
             >
-              <Music size={14} />
-              <span>Música</span>
+              <ListOrdered size={14} />
+              <span>Fila ({state?.queueCount ?? 0})</span>
             </button>
             <button
               type="button"
@@ -522,41 +543,17 @@ export default function App() {
               <span>Ranking</span>
             </button>
           </nav>
-
-          <div
-            className={`${styles.desktopDeckWrap} ${
-              mobileTab !== 'interactions' ? styles.hideOnMobile : ''
-            }`}
-          >
-            <InteractionDeck
-              user={user}
-              state={state}
-              remainingSec={remainingSec}
-              busyAction={busyAction}
-              onRequireAuth={() => setShowAuthModal(true)}
-              onJoinQueue={(type) => void handleJoinQueue(type)}
-              onLeaveQueue={() => void handleLeaveQueue()}
-              onClaimTurn={() => void handleClaimTurn()}
-              onTriggerInteraction={(cat, key) => void handleTriggerInteraction(cat, key)}
-              onOpenPayment={(kind) => setPaymentKind(kind)}
-            />
-          </div>
         </div>
 
-        <div
-          className={`${styles.sideColumn} ${
-            mobileTab === 'interactions' ? styles.hideOnMobile : ''
-          }`}
-        >
+        <div className={styles.sideColumn}>
           <CommunitySidebar
             user={user}
             state={state}
             remainingSec={remainingSec}
-            externalTab={mobileTab === 'interactions' ? undefined : mobileTab}
+            externalTab={mobileTab}
             onTabChange={(next) => setMobileTab(next)}
             onRequireAuth={() => setShowAuthModal(true)}
             onSendChat={sendChatMessage}
-            onRequestMusic={handleRequestMusic}
           />
         </div>
       </main>
@@ -572,16 +569,27 @@ export default function App() {
         <AccountModal
           user={user}
           onClose={() => setShowAccountModal(false)}
-          onBuyPass={() => setPaymentKind('vip_pass')}
+          onBuyPass={() => setPaymentModalKind('pass_20m')}
+          onOpenAdmin={() => setShowAdminModal(true)}
           onLogout={handleLogout}
         />
       )}
 
-      {paymentKind && (
-        <PaymentModal
-          kind={paymentKind}
-          onClose={() => setPaymentKind(null)}
+      {paymentModalKind && (
+        <PriorityPassModal
+          initialKind={paymentModalKind}
+          user={user}
+          onClose={() => setPaymentModalKind(null)}
           onPaid={handlePaid}
+          onUseExistingPass={() => void handleJoinQueue('pass')}
+        />
+      )}
+
+      {showAdminModal && (
+        <AdminModal
+          user={user}
+          onClose={() => setShowAdminModal(false)}
+          onOwnerAuthenticated={handleAuthenticated}
         />
       )}
     </div>

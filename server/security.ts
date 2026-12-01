@@ -3,11 +3,13 @@ import type { NextFunction, Request, Response } from 'express';
 import rateLimit from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
+import type { UserRole } from '../shared/types.ts';
 import { config } from './config.ts';
 
 export interface UserJwtPayload {
   sub: string;
   username: string;
+  role: UserRole;
   scope: 'user';
 }
 
@@ -54,7 +56,7 @@ export function getAllowedOrigins(): string[] {
 }
 
 export function isOriginAllowed(origin: string | undefined, hostHeader?: string): boolean {
-  if (!origin) return true; // same-origin navigation / curl / server-side
+  if (!origin) return true;
   const allowed = getAllowedOrigins();
   if (allowed.includes(origin)) return true;
   try {
@@ -91,7 +93,7 @@ export function rejectOversizedOrMultipart(req: Request, res: Response, next: Ne
 
 export const apiRateLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 120,
+  max: 140,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Muitas requisições. Aguarde alguns segundos e tente novamente.' },
@@ -105,6 +107,16 @@ export const authRateLimiter = rateLimit({
   message: { error: 'Limite de tentativas de autenticação atingido. Aguarde antes de tentar novamente.' },
 });
 
+export const adminAuthRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 8,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: 'Muitas tentativas de acesso administrativo. Bloqueio temporário por segurança (15 min).',
+  },
+});
+
 export const actionRateLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 45,
@@ -113,8 +125,8 @@ export const actionRateLimiter = rateLimit({
   message: { error: 'Muitas ações em sequência. Respeite o intervalo de segurança.' },
 });
 
-export function signUserToken(userId: string, username: string): string {
-  const payload: UserJwtPayload = { sub: userId, username, scope: 'user' };
+export function signUserToken(userId: string, username: string, role: UserRole = 'user'): string {
+  const payload: UserJwtPayload = { sub: userId, username, role, scope: 'user' };
   return jwt.sign(payload, config.jwtSecret, { expiresIn: '12h' });
 }
 
@@ -122,7 +134,10 @@ export function verifyUserToken(token: string): UserJwtPayload | null {
   try {
     const decoded = jwt.verify(token, config.jwtSecret) as UserJwtPayload;
     if (decoded && decoded.scope === 'user' && typeof decoded.sub === 'string') {
-      return decoded;
+      return {
+        ...decoded,
+        role: decoded.role === 'owner' ? 'owner' : 'user',
+      };
     }
     return null;
   } catch {
@@ -137,7 +152,7 @@ export function signControlToken(userId: string, username: string, sessionTokenI
     sessionTokenId,
     scope: 'active_player',
   };
-  return jwt.sign(payload, config.jwtSecret, { expiresIn: '20m' });
+  return jwt.sign(payload, config.jwtSecret, { expiresIn: '70m' });
 }
 
 export function verifyControlToken(token: string): ControlJwtPayload | null {
@@ -279,6 +294,13 @@ export async function verifyTurnstileToken(
   }
 }
 
+export function safeCompareSecret(input: string, expected: string): boolean {
+  const a = Buffer.from(input, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
 export function signWebhookPayload(bodyText: string): string {
   return crypto.createHmac('sha256', config.paymentWebhookSecret).update(bodyText).digest('hex');
 }
@@ -299,7 +321,7 @@ export function extractBearerToken(req: Request): string | null {
   return token || null;
 }
 
-// Strict Zod schemas for HTTP and WebSocket packet validation
+// Strict Zod schemas
 export const registerSchema = z.object({
   username: z
     .string()
@@ -320,6 +342,37 @@ export const loginSchema = z.object({
   password: z.string().min(6).max(72),
 });
 
+export const adminBootstrapSchema = z.object({
+  passcode: z
+    .string()
+    .min(8, 'A senha mestra do administrador deve ter ao menos 8 caracteres.')
+    .max(72),
+});
+
+export const adminLoginSchema = z.object({
+  passcode: z.string().min(4).max(72),
+});
+
+export const adminActionSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('skip_active') }),
+  z.object({ action: z.literal('extend_active'), minutes: z.number().int().min(1).max(60) }),
+  z.object({ action: z.literal('remove_queue'), userId: z.string().min(1).max(80) }),
+  z.object({
+    action: z.literal('grant_pass'),
+    userId: z.string().min(1).max(80),
+    minutes: z.number().int().min(5).max(120),
+  }),
+  z.object({ action: z.literal('mute_user'), userId: z.string().min(1).max(80), minutes: z.number().int().min(0).max(1440) }),
+  z.object({ action: z.literal('ban_user'), userId: z.string().min(1).max(80), banned: z.boolean() }),
+  z.object({ action: z.literal('clear_chat') }),
+]);
+
+export const adConfigSchema = z.object({
+  enabled: z.boolean(),
+  durationSec: z.number().int().min(0).max(30),
+  monetagZoneId: z.string().trim().max(80),
+});
+
 export const gateVerifySchema = z.object({
   adultConfirmed: z.literal(true),
   termsAccepted: z.literal(true),
@@ -337,27 +390,9 @@ export const joinQueueSchema = z.object({
   type: z.enum(['free', 'pass']),
 });
 
-export const triggerInteractionSchema = z.object({
-  category: z.enum(['troll', 'scare_sound', 'support']),
-  actionKey: z.string().trim().min(3).max(60),
-});
-
-export const musicRequestSchema = z.object({
-  title: z.string().trim().min(2).max(80),
-  artist: z.string().trim().min(2).max(60),
-  sourceUrl: z
-    .string()
-    .trim()
-    .max(240)
-    .optional()
-    .default('')
-    .refine((val) => val === '' || /^https?:\/\//i.test(val), {
-      message: 'URL deve iniciar com http:// ou https://',
-    }),
-});
-
 export const checkoutSchema = z.object({
-  kind: z.enum(['extension_1m', 'vip_pass']),
+  kind: z.enum(['extension_1m', 'pass_20m', 'pass_45m', 'pass_60m']),
+  method: z.enum(['pix', 'card']).default('pix'),
 });
 
 export const sdpOfferSchema = z
