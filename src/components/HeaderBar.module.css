@@ -1,12 +1,12 @@
 .header {
-  height: 56px;
-  padding: 0 20px;
+  height: 54px;
+  padding: 0 18px;
   background-color: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  gap: 16px;
   flex-shrink: 0;
 }
 
@@ -20,24 +20,31 @@
 .brandLink {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   font-family: var(--font-display);
-  font-size: 17px;
-  font-weight: 700;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
   color: var(--text-primary);
   white-space: nowrap;
   flex-shrink: 0;
-  text-decoration: none;
 }
 
-.brandIcon {
-  color: var(--accent-cyan);
+.brandMark {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background-color: var(--accent-orange);
+  color: #09090b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .liveMeta {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   font-size: 12px;
   color: var(--text-secondary);
   white-space: nowrap;
@@ -48,11 +55,14 @@
   align-items: center;
   gap: 6px;
   color: var(--accent-green);
-  font-weight: 600;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }
 
 .liveIndicatorOffline {
-  color: var(--accent-amber);
+  color: var(--accent-gold);
 }
 
 .dot {
@@ -64,6 +74,14 @@
 
 .sep {
   color: var(--text-muted);
+}
+
+.metaCounter {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-secondary);
 }
 
 .sessionZone {
@@ -79,7 +97,7 @@
 .sessionItem {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
 }
 
 .sessionHighlight {
@@ -92,61 +110,88 @@
   font-variant-numeric: tabular-nums;
   font-weight: 700;
   font-size: 14px;
-  color: var(--accent-cyan);
+  color: var(--accent-green);
 }
 
 .timerValueGrace {
-  color: var(--accent-amber);
+  color: var(--accent-gold);
+}
+
+.timerValueCritical {
+  color: var(--accent-red);
 }
 
 .accountZone {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-shrink: 0;
 }
 
-.userSummary {
+.accountBtn {
+  height: 36px;
+  padding: 0 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  color: var(--text-primary);
   font-size: 13px;
-  color: var(--text-secondary);
   white-space: nowrap;
+  transition: border-color var(--transition-fast);
+}
+
+.accountBtn:hover {
+  border-color: var(--border-strong);
+}
+
+.accountIcon {
+  color: var(--accent-orange);
 }
 
 .usernameText {
-  color: var(--text-primary);
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: 600;
 }
 
-.passCount {
-  color: var(--accent-coral);
-  font-weight: 600;
+.passBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border-subtle);
+  color: var(--accent-gold);
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .primaryBtn {
   height: 36px;
-  padding: 0 16px;
+  padding: 0 15px;
   border-radius: var(--radius-sm);
-  background-color: var(--accent-cyan);
-  color: #061017;
+  background-color: var(--accent-orange);
+  color: #09090b;
+  font-family: var(--font-display);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   white-space: nowrap;
   transition: background-color var(--transition-fast);
 }
 
 .primaryBtn:hover {
-  background-color: #33ebff;
+  background-color: var(--accent-orange-hover);
 }
 
 .ghostBtn {
   height: 36px;
-  padding: 0 12px;
+  padding: 0 11px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-elevated);
@@ -165,19 +210,27 @@
   color: var(--text-primary);
 }
 
-@media (max-width: 1024px) {
-  .sessionZone {
-    display: none;
-  }
-}
-
-@media (max-width: 640px) {
+@media (max-width: 1023px) {
   .header {
     padding: 0 12px;
     gap: 10px;
   }
 
-  .liveMeta {
+  .sessionZone {
     display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .hideMobile {
+    display: none;
+  }
+
+  .usernameText {
+    max-width: 74px;
+  }
+
+  .brandLink {
+    font-size: 16px;
   }
 }

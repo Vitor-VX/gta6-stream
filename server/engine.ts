@@ -311,7 +311,7 @@ class StreamEngine {
     const msg: ChatMessage = {
       id: crypto.randomUUID(),
       userId: 'system',
-      username: 'Sistema ViceStream',
+      username: 'Sistema Ludora',
       text,
       kind: 'system',
       createdAt: Date.now(),

@@ -13,7 +13,7 @@ export const config = {
   nodeEnv: process.env.NODE_ENV || 'development',
   appUrl: process.env.APP_URL?.trim() || 'http://localhost:3000',
   mongodbUri: process.env.MONGODB_URI?.trim() || '',
-  mongodbDbName: process.env.MONGODB_DB_NAME?.trim() || 'vicestream_vi',
+  mongodbDbName: process.env.MONGODB_DB_NAME?.trim() || 'ludora',
   jwtSecret: runtimeJwtSecret,
   turnstileSecretKey:
     process.env.TURNSTILE_SECRET_KEY?.trim() || process.env.TURNSTILE_SECRET?.trim() || '',

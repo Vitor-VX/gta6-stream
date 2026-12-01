@@ -1,3 +1,5 @@
+export const TERMS_VERSION = '2026.1';
+
 export type QueueType = 'free' | 'pass';
 
 export type SessionPhase = 'idle' | 'grace' | 'playing';
@@ -10,6 +12,8 @@ export interface PublicUser {
   passes: number;
   totalPlaySeconds: number;
   totalInteractions: number;
+  termsAcceptedVersion: string | null;
+  termsAcceptedAt: number | null;
   createdAt: number;
 }
 

@@ -119,7 +119,7 @@ export function InteractionDeck({
               {user && user.passes > 0 ? (
                 <button
                   type="button"
-                  className={styles.btnPrimaryCoral}
+                  className={styles.btnPrimaryOrange}
                   disabled={busyAction === 'join_pass'}
                   onClick={() => onJoinQueue('pass')}
                 >
@@ -129,7 +129,7 @@ export function InteractionDeck({
               ) : (
                 <button
                   type="button"
-                  className={styles.btnPrimaryCoral}
+                  className={styles.btnPrimaryGold}
                   onClick={() => (user ? onOpenPayment('vip_pass') : onRequireAuth())}
                 >
                   <Ticket size={14} />
@@ -224,9 +224,9 @@ export function InteractionDeck({
               onClick={() => handleInteractionClick(item.category, item.key)}
             >
               <span className={styles.interactionLabel}>
-                {item.category === 'troll' && <Zap size={13} color="#ef4444" />}
-                {item.category === 'scare_sound' && <BellRing size={13} color="#ff9e44" />}
-                {item.category === 'support' && <HeartHandshake size={13} color="#10b981" />}
+                {item.category === 'troll' && <Zap size={13} color="var(--accent-red)" />}
+                {item.category === 'scare_sound' && <BellRing size={13} color="var(--accent-gold)" />}
+                {item.category === 'support' && <HeartHandshake size={13} color="var(--accent-green)" />}
                 <span>{item.label}</span>
               </span>
               <span className={styles.interactionDesc}>{item.description}</span>

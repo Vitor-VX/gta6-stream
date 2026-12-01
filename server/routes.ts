@@ -1,10 +1,12 @@
 import bcrypt from 'bcryptjs';
 import type { NextFunction, Request, Response, Router } from 'express';
 import express from 'express';
+import { TERMS_VERSION, type PublicUser } from '../shared/types.ts';
 import { config } from './config.ts';
-import { db } from './db.ts';
+import { db, type StoredUser } from './db.ts';
 import { engine } from './engine.ts';
 import {
+  acceptTermsSchema,
   actionRateLimiter,
   authRateLimiter,
   checkoutSchema,
@@ -25,6 +27,19 @@ import {
   verifyWebhookSignature,
   type UserJwtPayload,
 } from './security.ts';
+
+function toPublicUser(user: StoredUser): PublicUser {
+  return {
+    id: user.id,
+    username: user.username,
+    passes: user.passes,
+    totalPlaySeconds: user.totalPlaySeconds,
+    totalInteractions: user.totalInteractions,
+    termsAcceptedVersion: user.termsAcceptedVersion ?? null,
+    termsAcceptedAt: user.termsAcceptedAt ?? null,
+    createdAt: user.createdAt,
+  };
+}
 
 interface AuthenticatedRequest extends Request {
   user?: UserJwtPayload;
@@ -144,8 +159,14 @@ export function createApiRouter(): Router {
       return;
     }
 
+    const bearer = extractBearerToken(req);
+    const userPayload = bearer ? verifyUserToken(bearer) : null;
+    if (userPayload) {
+      await db.updateUserTerms(userPayload.sub, parsed.data.termsVersion || TERMS_VERSION);
+    }
+
     const gateToken = signGateToken();
-    res.json({ ok: true, gateToken });
+    res.json({ ok: true, gateToken, termsVersion: parsed.data.termsVersion || TERMS_VERSION });
   });
 
   router.post('/api/auth/register', authRateLimiter, async (req, res) => {
@@ -178,19 +199,16 @@ export function createApiRouter(): Router {
     }
 
     const passwordHash = await bcrypt.hash(parsed.data.password, 10);
-    const user = await db.createUser(parsed.data.username, passwordHash);
+    const user = await db.createUser(
+      parsed.data.username,
+      passwordHash,
+      parsed.data.termsVersion || TERMS_VERSION
+    );
     const token = signUserToken(user.id, user.username);
 
     res.status(201).json({
       token,
-      user: {
-        id: user.id,
-        username: user.username,
-        passes: user.passes,
-        totalPlaySeconds: user.totalPlaySeconds,
-        totalInteractions: user.totalInteractions,
-        createdAt: user.createdAt,
-      },
+      user: toPublicUser(user),
     });
   });
 
@@ -216,14 +234,7 @@ export function createApiRouter(): Router {
     const token = signUserToken(user.id, user.username);
     res.json({
       token,
-      user: {
-        id: user.id,
-        username: user.username,
-        passes: user.passes,
-        totalPlaySeconds: user.totalPlaySeconds,
-        totalInteractions: user.totalInteractions,
-        createdAt: user.createdAt,
-      },
+      user: toPublicUser(user),
     });
   });
 
@@ -238,16 +249,27 @@ export function createApiRouter(): Router {
     const controlToken = engine.issueControlTokenIfActive(user.id, user.username, session);
 
     res.json({
-      user: {
-        id: user.id,
-        username: user.username,
-        passes: user.passes,
-        totalPlaySeconds: user.totalPlaySeconds,
-        totalInteractions: user.totalInteractions,
-        createdAt: user.createdAt,
-      },
+      user: toPublicUser(user),
       controlToken,
     });
+  });
+
+  router.post('/api/auth/terms', requireAuth, async (req: AuthenticatedRequest, res) => {
+    if (!req.user) return;
+    const parsed = acceptTermsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Aceite dos termos +18 obrigatório.' });
+      return;
+    }
+    const updated = await db.updateUserTerms(
+      req.user.sub,
+      parsed.data.termsVersion || TERMS_VERSION
+    );
+    if (!updated) {
+      res.status(404).json({ error: 'Usuário não encontrado.' });
+      return;
+    }
+    res.json({ ok: true, user: toPublicUser(updated) });
   });
 
   router.get('/api/state', async (_req, res) => {
@@ -387,7 +409,7 @@ export function createApiRouter(): Router {
       orderId: payment.orderId,
       kind: payment.kind,
       amountBrl: payment.amountBrl,
-      pixCopyPaste: `00020126580014BR.GOV.BCB.PIX0136${payment.orderId.toLowerCase()}vicestream5204000053039865404${payment.amountBrl.toFixed(2)}5802BR5913VICESTREAMVI6009SAOPAULO62070503***6304ABCD`,
+      pixCopyPaste: `00020126580014BR.GOV.BCB.PIX0136${payment.orderId.toLowerCase()}ludora5204000053039865404${payment.amountBrl.toFixed(2)}5802BR5910LUDORAPLAY6009SAOPAULO62070503***6304ABCD`,
     });
   });
 

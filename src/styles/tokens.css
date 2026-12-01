@@ -1,44 +1,53 @@
 :root {
-  /* Fonts */
+  /* Typography */
   --font-display: 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'Roboto', monospace;
 
-  /* Dark Mode Surfaces (Vice City Graphite / Obsidian — zero purple) */
-  --bg-canvas: #080a0e;
-  --bg-surface: #10141c;
-  --bg-elevated: #171d28;
-  --bg-inset: #0b0e14;
-  --bg-overlay: rgba(8, 10, 14, 0.88);
+  /* Ludora High-Contrast Dark Surfaces (Zero purple, zero washed-out blue-gray) */
+  --bg-canvas: #09090b;
+  --bg-surface: #111114;
+  --bg-elevated: #18181d;
+  --bg-inset: #0d0d10;
+  --bg-overlay: rgba(9, 9, 11, 0.88);
 
-  /* Borders */
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.18);
-  --border-cyan: rgba(0, 229, 255, 0.4);
-  --border-coral: rgba(255, 107, 74, 0.45);
-  --border-green: rgba(16, 185, 129, 0.45);
+  /* Crisp Borders */
+  --border-subtle: #26262e;
+  --border-strong: #373742;
+  --border-orange: rgba(255, 90, 31, 0.48);
+  --border-gold: rgba(255, 184, 0, 0.45);
+  --border-green: rgba(0, 230, 118, 0.46);
+  --border-red: rgba(255, 46, 84, 0.48);
 
-  /* Text Hierarchy */
-  --text-primary: #f4f6f9;
-  --text-secondary: #a4adbc;
-  --text-muted: #6c7687;
+  /* Neutral Text Hierarchy */
+  --text-primary: #f4f4f5;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
 
-  /* Vice City Accents (Zero Purple) */
-  --accent-cyan: #00e5ff;
-  --accent-cyan-dim: rgba(0, 229, 255, 0.12);
-  --accent-coral: #ff6b4a;
-  --accent-coral-dim: rgba(255, 107, 74, 0.14);
-  --accent-amber: #ff9e44;
-  --accent-amber-dim: rgba(255, 158, 68, 0.14);
-  --accent-green: #10b981;
-  --accent-green-dim: rgba(16, 185, 129, 0.14);
-  --accent-red: #ef4444;
-  --accent-red-dim: rgba(239, 68, 68, 0.14);
+  /* Ludora Vivid Accents (Zero Purple) */
+  --accent-orange: #ff5a1f;
+  --accent-orange-hover: #ff7442;
+  --accent-orange-dim: rgba(255, 90, 31, 0.14);
 
-  /* Spacing & Radii */
+  --accent-gold: #ffb800;
+  --accent-gold-hover: #ffc933;
+  --accent-gold-dim: rgba(255, 184, 0, 0.14);
+
+  --accent-green: #00e676;
+  --accent-green-hover: #2ef290;
+  --accent-green-dim: rgba(0, 230, 118, 0.13);
+
+  --accent-red: #ff2e54;
+  --accent-red-dim: rgba(255, 46, 84, 0.14);
+
+  /* Ice sky exclusively for PlayStation Cross / subtle signal contrast */
+  --accent-sky: #38bdf8;
+  --accent-sky-dim: rgba(56, 189, 248, 0.13);
+
+  /* Radii & Motion */
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
-  --transition-fast: 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-fast: 140ms cubic-bezier(0.16, 1, 0.3, 1);
   --transition-base: 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }

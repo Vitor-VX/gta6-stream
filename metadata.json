@@ -1,6 +1,6 @@
 {
-  "name": "ViceStream VI",
-  "description": "Plataforma de streaming interativo de GTA VI direto no navegador com fila em tempo real, controles WebRTC e interações da comunidade.",
+  "name": "Ludora",
+  "description": "Plataforma de cloud gaming interativo de GTA VI direto no navegador com fila em tempo real, controle WebRTC, telemetria e interações da comunidade.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

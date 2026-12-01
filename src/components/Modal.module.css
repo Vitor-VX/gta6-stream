@@ -1,12 +1,13 @@
 .backdrop {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  z-index: 55;
   background-color: var(--bg-overlay);
+  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: 16px;
 }
 
 .modal {
@@ -16,10 +17,11 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
 }
 
 .modalHeader {
-  padding: 16px 20px;
+  padding: 15px 18px;
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
@@ -29,7 +31,7 @@
 
 .modalTitle {
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 700;
   color: var(--text-primary);
   display: inline-flex;
@@ -53,7 +55,7 @@
 }
 
 .modalBody {
-  padding: 20px;
+  padding: 18px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -79,7 +81,7 @@
 
 .modeTabActive {
   background-color: var(--bg-elevated);
-  color: var(--accent-cyan);
+  color: var(--accent-orange);
 }
 
 .field {
@@ -106,7 +108,7 @@
 
 .input:focus {
   outline: none;
-  border-color: var(--accent-cyan);
+  border-color: var(--accent-orange);
 }
 
 .errorBanner {
@@ -116,28 +118,53 @@
   padding: 10px 12px;
   border-radius: var(--radius-sm);
   background-color: var(--accent-red-dim);
-  border: 1px solid rgba(239, 68, 68, 0.35);
-  color: #fca5a5;
+  border: 1px solid var(--border-red);
+  color: #ff94a8;
   font-size: 12px;
 }
 
 .submitBtn {
   height: 42px;
+  padding: 0 16px;
   border-radius: var(--radius-sm);
-  background-color: var(--accent-cyan);
-  color: #061017;
+  background-color: var(--accent-orange);
+  color: #09090b;
   font-family: var(--font-display);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 7px;
+  transition: background-color var(--transition-fast);
+}
+
+.submitBtn:hover:not(:disabled) {
+  background-color: var(--accent-orange-hover);
 }
 
 .submitBtnGreen {
   background-color: var(--accent-green);
   color: #04120c;
+}
+
+.submitBtnGreen:hover:not(:disabled) {
+  background-color: var(--accent-green-hover);
+}
+
+.dangerOutlineBtn {
+  height: 42px;
+  padding: 0 14px;
+  border-radius: var(--radius-sm);
+  background-color: var(--accent-red-dim);
+  border: 1px solid var(--border-red);
+  color: #ff94a8;
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
 }
 
 .pixBox {
@@ -148,6 +175,15 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.copyBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--accent-orange);
+  font-weight: 600;
 }
 
 .pixCode {
@@ -174,4 +210,86 @@
   font-size: 18px;
   font-weight: 700;
   color: var(--accent-green);
+}
+
+.accountHero {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.accountName {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.accountMeta {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.accountStatusBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: var(--radius-sm);
+  background-color: var(--accent-green-dim);
+  border: 1px solid var(--border-green);
+  color: var(--accent-green);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.statsGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.statBox {
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.statBoxLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.statBoxVal {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.termsStatusCard {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.modalActionsRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
 }

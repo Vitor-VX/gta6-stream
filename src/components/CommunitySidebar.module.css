@@ -47,11 +47,11 @@
   font-variant-numeric: tabular-nums;
   font-size: 14px;
   font-weight: 700;
-  color: var(--accent-cyan);
+  color: var(--accent-green);
 }
 
 .statTimerGrace {
-  color: var(--accent-amber);
+  color: var(--accent-gold);
 }
 
 .tabBar {
@@ -83,8 +83,8 @@
 }
 
 .tabBtnActive {
-  background-color: var(--accent-cyan-dim);
-  color: var(--accent-cyan);
+  background-color: var(--accent-orange-dim);
+  color: var(--accent-orange);
 }
 
 .panelBody {
@@ -132,7 +132,7 @@
 }
 
 .chatAuthor {
-  color: var(--accent-cyan);
+  color: var(--accent-orange);
   font-weight: 600;
   margin-right: 6px;
 }
@@ -166,21 +166,25 @@
 
 .textInput:focus {
   outline: none;
-  border-color: var(--accent-cyan);
+  border-color: var(--accent-orange);
 }
 
 .sendBtn {
   height: 36px;
   padding: 0 14px;
   border-radius: var(--radius-sm);
-  background-color: var(--accent-cyan);
-  color: #061017;
+  background-color: var(--accent-orange);
+  color: #09090b;
   font-size: 12px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
   gap: 5px;
   white-space: nowrap;
+}
+
+.sendBtn:hover:not(:disabled) {
+  background-color: var(--accent-orange-hover);
 }
 
 .musicForm {
@@ -210,7 +214,7 @@
 }
 
 .listRowHighlight {
-  border-color: var(--border-cyan);
+  border-color: var(--border-green);
 }
 
 .rowMain {
@@ -225,7 +229,7 @@
   font-variant-numeric: tabular-nums;
   font-size: 12px;
   font-weight: 700;
-  color: var(--accent-cyan);
+  color: var(--accent-gold);
   min-width: 24px;
 }
 
@@ -245,11 +249,24 @@
 }
 
 .rowMetaAccent {
-  color: var(--accent-coral);
+  color: var(--accent-gold);
   font-weight: 600;
 }
 
 .rowMetaGreen {
   color: var(--accent-green);
   font-weight: 600;
+}
+
+@media (max-width: 1023px) {
+  .sidebar {
+    min-height: 360px;
+    height: 430px;
+    border-radius: var(--radius-md);
+  }
+
+  .turnSummary,
+  .tabBar {
+    display: none;
+  }
 }

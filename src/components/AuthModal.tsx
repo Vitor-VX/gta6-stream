@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { AlertTriangle, LogIn, UserPlus, X } from 'lucide-react';
-import type { PublicUser } from '../../shared/types';
-import { apiRequest, setUserToken } from '../utils/api';
+import { TERMS_VERSION, type PublicUser } from '../../shared/types';
+import { apiRequest, hasAcceptedCurrentTerms, setUserToken } from '../utils/api';
 import styles from './Modal.module.css';
 import { TurnstileWidget } from './TurnstileWidget';
 
@@ -34,7 +34,12 @@ export function AuthModal({ onClose, onAuthenticated }: AuthModalProps) {
       const body =
         mode === 'login'
           ? { username: username.trim(), password }
-          : { username: username.trim(), password, turnstileToken };
+          : {
+              username: username.trim(),
+              password,
+              turnstileToken,
+              termsVersion: TERMS_VERSION,
+            };
 
       const res = await apiRequest<{ token: string; user: PublicUser }>(endpoint, {
         method: 'POST',
@@ -42,7 +47,25 @@ export function AuthModal({ onClose, onAuthenticated }: AuthModalProps) {
       });
 
       setUserToken(res.token);
-      onAuthenticated(res.user);
+
+      let finalUser = res.user;
+      if (hasAcceptedCurrentTerms() && res.user.termsAcceptedVersion !== TERMS_VERSION) {
+        try {
+          const synced = await apiRequest<{ ok: boolean; user: PublicUser }>('/api/auth/terms', {
+            method: 'POST',
+            body: JSON.stringify({
+              adultConfirmed: true,
+              termsAccepted: true,
+              termsVersion: TERMS_VERSION,
+            }),
+          });
+          finalUser = synced.user;
+        } catch {
+          // ignore non-fatal sync error
+        }
+      }
+
+      onAuthenticated(finalUser);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro na autenticação.');
@@ -59,8 +82,12 @@ export function AuthModal({ onClose, onAuthenticated }: AuthModalProps) {
       <div className={styles.modal}>
         <div className={styles.modalHeader}>
           <h2 id="auth-modal-title" className={styles.modalTitle}>
-            {mode === 'login' ? <LogIn size={18} color="#00e5ff" /> : <UserPlus size={18} color="#00e5ff" />}
-            <span>{mode === 'login' ? 'Entrar na Conta' : 'Criar Conta'}</span>
+            {mode === 'login' ? (
+              <LogIn size={18} color="var(--accent-orange)" />
+            ) : (
+              <UserPlus size={18} color="var(--accent-orange)" />
+            )}
+            <span>{mode === 'login' ? 'Entrar na Ludora' : 'Criar Conta na Ludora'}</span>
           </h2>
           <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Fechar">
             <X size={18} />

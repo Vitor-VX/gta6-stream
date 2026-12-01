@@ -3,6 +3,7 @@ import {
   Activity,
   Eye,
   Gamepad2,
+  Gauge,
   Keyboard,
   Loader2,
   Lock,
@@ -15,6 +16,7 @@ import {
   Unplug,
   Volume2,
   VolumeX,
+  Wifi,
 } from 'lucide-react';
 import type { GameplayInteractionEvent } from '../../shared/types';
 import { useWebRTCStream } from '../hooks/useWebRTCStream';
@@ -27,6 +29,7 @@ interface StreamPlayerProps {
   canControl: boolean;
   activeUsername: string | null;
   lastInteraction: GameplayInteractionEvent | null;
+  onMetricsUpdate?: (metrics: { fps: number; pingMs: number }) => void;
 }
 
 type InputMode = 'kbm' | 'mobile';
@@ -36,6 +39,7 @@ export function StreamPlayer({
   canControl,
   activeUsername,
   lastInteraction,
+  onMetricsUpdate,
 }: StreamPlayerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -78,6 +82,13 @@ export function StreamPlayer({
     controlEnabled,
     videoRef,
   });
+
+  const liveFps = Math.round(telemetry.actualFps || 0);
+  const livePingMs = Math.round(telemetry.inputRttMs || telemetry.pongRttMs || telemetry.rttMs || 0);
+
+  useEffect(() => {
+    onMetricsUpdate?.({ fps: liveFps, pingMs: livePingMs });
+  }, [liveFps, livePingMs, onMetricsUpdate]);
 
   // Reset pointer lock & anchors whenever player loses active control
   useEffect(() => {
@@ -122,7 +133,7 @@ export function StreamPlayer({
     };
   }, [resetClientAnchor]);
 
-  // Keyboard + Mouse capture (1:1 from reference HTML, strictly gated by canControl && controlEnabled)
+  // Keyboard + Mouse capture (strictly gated by canControl && controlEnabled)
   useEffect(() => {
     if (!canControl || !controlEnabled || inputMode !== 'kbm') return;
 
@@ -204,7 +215,6 @@ export function StreamPlayer({
     return { dx, dy };
   };
 
-  // Attach native pointerrawupdate listener on focusLayerRef (React doesn't expose onPointerRawUpdate cleanly)
   useEffect(() => {
     const layer = focusLayerRef.current;
     if (!layer || !canControl || !controlEnabled || inputMode !== 'kbm') return;
@@ -303,6 +313,24 @@ export function StreamPlayer({
   const totalPkts = telemetry.packetsReceived + telemetry.packetsLost;
   const lossPct = totalPkts > 0 ? ((telemetry.packetsLost / totalPkts) * 100).toFixed(2) : '0.00';
 
+  const fpsColorClass =
+    liveFps <= 0
+      ? styles.metricNeutral
+      : liveFps >= 50
+        ? styles.metricGood
+        : liveFps >= 28
+          ? styles.metricWarn
+          : styles.metricBad;
+
+  const pingColorClass =
+    livePingMs <= 0
+      ? styles.metricNeutral
+      : livePingMs <= 65
+        ? styles.metricGood
+        : livePingMs <= 140
+          ? styles.metricWarn
+          : styles.metricBad;
+
   const showCenterHint =
     canControl &&
     controlEnabled &&
@@ -347,7 +375,7 @@ export function StreamPlayer({
         {showCenterHint && (
           <div className={styles.centerHint}>
             {inputMode === 'mobile'
-              ? 'Use os analógicos e botões na tela'
+              ? 'Use os analógicos e botões DualSense na tela'
               : 'Clique na tela para jogar · Esc solta o mouse'}
           </div>
         )}
@@ -375,7 +403,7 @@ export function StreamPlayer({
                 <h2 className={styles.standbyTitle}>
                   {activeUsername
                     ? `Sessão ativa: ${activeUsername}`
-                    : 'Canal WebRTC pronto para transmissão'}
+                    : 'Ludora · Canal WebRTC pronto'}
                 </h2>
                 <p className={styles.standbySub}>{statusDetail}</p>
               </div>
@@ -408,27 +436,42 @@ export function StreamPlayer({
 
         <div className={styles.topOverlay}>
           <div className={styles.topLeftGroup}>
-            <div className={styles.streamStatusStrip}>
-              {canControl ? (
-                <span className={styles.authControlTag}>
-                  <ShieldCheck size={14} />
-                  <span>
-                    1º Lugar ·{' '}
-                    {inputPhase === 'connected'
-                      ? 'Controle conectado'
-                      : inputPhase === 'connecting'
-                        ? 'Conectando DC...'
-                        : inputPhase === 'error'
-                          ? 'Reconectando DC'
-                          : 'Controle pausado'}
+            <div className={styles.hudTopRow}>
+              <div className={styles.streamStatusStrip}>
+                {canControl ? (
+                  <span className={styles.authControlTag}>
+                    <ShieldCheck size={14} />
+                    <span>
+                      1º Lugar ·{' '}
+                      {inputPhase === 'connected'
+                        ? 'Controle ativo'
+                        : inputPhase === 'connecting'
+                          ? 'Conectando DC...'
+                          : inputPhase === 'error'
+                            ? 'Reconectando DC'
+                            : 'Pausado'}
+                    </span>
                   </span>
+                ) : (
+                  <span className={styles.spectatorTag}>
+                    <Eye size={14} />
+                    <span>Espectador</span>
+                  </span>
+                )}
+              </div>
+
+              {/* Prominent Real-Time FPS & Ping Indicators */}
+              <div className={styles.perfStrip} aria-label="Indicadores de FPS e Ping">
+                <span className={`${styles.perfItem} ${fpsColorClass} tabular`}>
+                  <Gauge size={13} />
+                  <span>{liveFps > 0 ? `${liveFps} FPS` : '-- FPS'}</span>
                 </span>
-              ) : (
-                <span className={styles.spectatorTag}>
-                  <Eye size={14} />
-                  <span>Modo Espectador (somente vídeo/áudio)</span>
+                <span className={styles.perfDivider} aria-hidden="true" />
+                <span className={`${styles.perfItem} ${pingColorClass} tabular`}>
+                  <Wifi size={13} />
+                  <span>{livePingMs > 0 ? `${livePingMs} ms` : '-- ms'}</span>
                 </span>
-              )}
+              </div>
             </div>
 
             {showHud && (
@@ -477,7 +520,7 @@ export function StreamPlayer({
                 </div>
                 <div className={styles.hudMetric}>
                   <span className={styles.hudLabel}>Latência Total</span>
-                  <span className={styles.hudVal} style={{ color: 'var(--accent-cyan)' }}>
+                  <span className={styles.hudVal} style={{ color: 'var(--accent-gold)' }}>
                     ~{telemetry.totalPipelineMs.toFixed(1)} ms
                   </span>
                 </div>
@@ -506,7 +549,7 @@ export function StreamPlayer({
             aria-label={muted ? 'Ativar áudio' : 'Silenciar áudio'}
           >
             {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
-            <span>{muted ? 'Mudo' : 'Áudio'}</span>
+            <span className={styles.hideXs}>{muted ? 'Mudo' : 'Áudio'}</span>
           </button>
 
           <input
@@ -524,7 +567,7 @@ export function StreamPlayer({
 
           <button
             type="button"
-            className={`${styles.iconBtn} ${showHud ? styles.iconBtnCyan : ''}`}
+            className={`${styles.iconBtn} ${showHud ? styles.iconBtnOrange : ''}`}
             onClick={() => setShowHud((h) => !h)}
           >
             <Activity size={14} />
@@ -554,7 +597,7 @@ export function StreamPlayer({
                   onClick={() => setInputMode('mobile')}
                 >
                   <Smartphone size={13} />
-                  <span>Celular</span>
+                  <span>DualSense</span>
                 </button>
               </div>
 
@@ -566,13 +609,14 @@ export function StreamPlayer({
                 onClick={() => void handleToggleControlConnection()}
               >
                 {controlEnabled ? <Unplug size={14} /> : <Plug size={14} />}
-                <span>{controlEnabled ? 'Desconectar Controle' : 'Conectar Controle'}</span>
+                <span>{controlEnabled ? 'Desconectar' : 'Conectar'}</span>
               </button>
             </>
           ) : (
             <button type="button" className={styles.iconBtn} disabled>
               <Lock size={14} />
-              <span>Controle restrito ao 1º da fila</span>
+              <span className={styles.hideXs}>Controle: 1º da fila</span>
+              <span className={styles.showXsOnly}>1º da fila</span>
             </button>
           )}
 
@@ -583,7 +627,7 @@ export function StreamPlayer({
             aria-label="Alternar tela cheia"
           >
             {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-            <span>{isFullscreen ? 'Sair' : 'Tela cheia'}</span>
+            <span className={styles.hideXs}>{isFullscreen ? 'Sair' : 'Tela cheia'}</span>
           </button>
         </div>
       </div>

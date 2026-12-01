@@ -68,11 +68,11 @@ async function bootstrap() {
   }
 
   server.listen(config.port, '0.0.0.0', () => {
-    console.log(`[ViceStream VI] Server listening on http://0.0.0.0:${config.port} (DB: ${db.mode})`);
+    console.log(`[Ludora] Server listening on http://0.0.0.0:${config.port} (DB: ${db.mode})`);
   });
 }
 
 bootstrap().catch((err) => {
-  console.error('[ViceStream VI] Failed to start server:', err);
+  console.error('[Ludora] Failed to start server:', err);
   process.exit(1);
 });

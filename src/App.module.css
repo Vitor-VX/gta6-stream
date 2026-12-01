@@ -1,12 +1,12 @@
 .appShell {
-  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   background-color: var(--bg-canvas);
 }
 
 .noticeBar {
-  padding: 8px 20px;
+  padding: 8px 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -17,12 +17,12 @@
 
 .noticeError {
   background-color: var(--accent-red-dim);
-  color: #fca5a5;
+  color: #ff94a8;
 }
 
 .noticeSuccess {
   background-color: var(--accent-green-dim);
-  color: #6ee7b7;
+  color: var(--accent-green);
 }
 
 .noticeClose {
@@ -37,9 +37,9 @@
   width: 100%;
   max-width: 1600px;
   margin: 0 auto;
-  padding: 16px 20px;
+  padding: 14px 18px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 370px;
+  grid-template-columns: minmax(0, 1fr) 380px;
   gap: 16px;
   align-items: stretch;
 }
@@ -47,7 +47,11 @@
 .mainColumn {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
+  min-width: 0;
+}
+
+.desktopDeckWrap {
   min-width: 0;
 }
 
@@ -55,15 +59,173 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
+  height: calc(100vh - 84px);
+  max-height: 820px;
 }
 
-@media (max-width: 1120px) {
+.mobileQuickStrip,
+.mobileTabBar {
+  display: none;
+}
+
+@media (max-width: 1023px) {
   .workspace {
     grid-template-columns: 1fr;
-    padding: 12px;
+    padding: 10px 12px 16px;
+    gap: 10px;
   }
 
   .sideColumn {
-    min-height: 460px;
+    height: auto;
+    max-height: none;
+  }
+
+  .hideOnMobile {
+    display: none !important;
+  }
+
+  .mobileQuickStrip {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .quickMetaRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .quickPlayer {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .quickLabel {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .quickName {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-primary);
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .quickMetrics {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+
+  .quickMetricItem {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .quickTimer {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--accent-green);
+    font-weight: 700;
+  }
+
+  .quickActionRow {
+    display: flex;
+    gap: 8px;
+  }
+
+  .quickBtnSecondary,
+  .quickBtnOrange,
+  .quickBtnGreen,
+  .quickBtnDanger {
+    flex: 1;
+    height: 38px;
+    padding: 0 12px;
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+
+  .quickBtnSecondary {
+    background-color: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+  }
+
+  .quickBtnOrange {
+    background-color: var(--accent-orange);
+    color: #09090b;
+  }
+
+  .quickBtnGreen {
+    background-color: var(--accent-green);
+    color: #04120c;
+  }
+
+  .quickBtnDanger {
+    background-color: var(--accent-red-dim);
+    border: 1px solid var(--border-red);
+    color: #ff94a8;
+  }
+
+  .mobileTabBar {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    padding: 4px;
+    border-radius: var(--radius-md);
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .mobileTabBtn {
+    height: 36px;
+    padding: 0 4px;
+    border-radius: var(--radius-sm);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+
+  .mobileTabBtnActive {
+    background-color: var(--accent-orange-dim);
+    color: var(--accent-orange);
+  }
+}
+
+@media (max-width: 440px) {
+  .mobileTabBtn {
+    flex-direction: column;
+    height: 44px;
+    gap: 2px;
+    font-size: 10px;
   }
 }
