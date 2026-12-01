@@ -128,7 +128,11 @@ export function AuthModal({ onClose, onAuthenticated }: AuthModalProps) {
           </div>
 
           {mode === 'register' && (
-            <TurnstileWidget onVerify={setTurnstileToken} resetSignal={resetSignal} />
+            <TurnstileWidget
+              action="signup"
+              onVerify={setTurnstileToken}
+              resetSignal={resetSignal}
+            />
           )}
 
           {error && (

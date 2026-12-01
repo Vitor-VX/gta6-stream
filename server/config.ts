@@ -15,8 +15,17 @@ export const config = {
   mongodbUri: process.env.MONGODB_URI?.trim() || '',
   mongodbDbName: process.env.MONGODB_DB_NAME?.trim() || 'vicestream_vi',
   jwtSecret: runtimeJwtSecret,
-  turnstileSecretKey: process.env.TURNSTILE_SECRET_KEY?.trim() || '',
-  turnstileSiteKey: process.env.VITE_TURNSTILE_SITE_KEY?.trim() || '',
+  turnstileSecretKey:
+    process.env.TURNSTILE_SECRET_KEY?.trim() || process.env.TURNSTILE_SECRET?.trim() || '',
+  turnstileSiteKey:
+    process.env.VITE_TURNSTILE_SITE_KEY?.trim() &&
+    process.env.VITE_TURNSTILE_SITE_KEY.trim().length <= 28
+      ? process.env.VITE_TURNSTILE_SITE_KEY.trim()
+      : '0x4AAAAAAClFToCVq4RSizP5',
+  turnstileHostnames: (process.env.TURNSTILE_HOSTNAMES ?? '')
+    .split(',')
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean),
   paymentWebhookSecret: runtimeWebhookSecret,
   challengeSecret: runtimeChallengeSecret,
   allowedOriginsRaw: process.env.ALLOWED_ORIGINS?.trim() || '',

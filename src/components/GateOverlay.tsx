@@ -159,7 +159,11 @@ export function GateOverlay({ onVerified }: GateOverlayProps) {
             </label>
           </div>
 
-          <TurnstileWidget onVerify={setTurnstileToken} resetSignal={resetSignal} />
+          <TurnstileWidget
+            action="gate_verify"
+            onVerify={setTurnstileToken}
+            resetSignal={resetSignal}
+          />
 
           {error && (
             <div className={styles.errorBox} role="alert">

@@ -120,7 +120,11 @@ export function createApiRouter(): Router {
   });
 
   router.post('/api/gate/verify', authRateLimiter, async (req, res) => {
-    const parsed = gateVerifySchema.safeParse(req.body);
+    const bodyWithCompat = {
+      ...req.body,
+      turnstileToken: req.body?.turnstileToken || req.body?.['cf-turnstile-response'],
+    };
+    const parsed = gateVerifySchema.safeParse(bodyWithCompat);
     if (!parsed.success) {
       res.status(400).json({
         error: 'Confirme que é maior de 18 anos, aceite os termos e conclua a verificação Turnstile.',
@@ -128,9 +132,15 @@ export function createApiRouter(): Router {
       return;
     }
 
-    const turnstileOk = await verifyTurnstileToken(parsed.data.turnstileToken, req.ip);
-    if (!turnstileOk) {
-      res.status(403).json({ error: 'Verificação Cloudflare Turnstile inválida ou expirada.' });
+    const turnstileCheck = await verifyTurnstileToken(parsed.data.turnstileToken, {
+      remoteIp: req.ip,
+      expectedAction: 'gate_verify',
+      requestHost: req.hostname,
+    });
+    if (!turnstileCheck.ok) {
+      res.status(403).json({
+        error: turnstileCheck.error || 'Verificação Cloudflare Turnstile inválida ou expirada.',
+      });
       return;
     }
 
@@ -139,15 +149,25 @@ export function createApiRouter(): Router {
   });
 
   router.post('/api/auth/register', authRateLimiter, async (req, res) => {
-    const parsed = registerSchema.safeParse(req.body);
+    const bodyWithCompat = {
+      ...req.body,
+      turnstileToken: req.body?.turnstileToken || req.body?.['cf-turnstile-response'],
+    };
+    const parsed = registerSchema.safeParse(bodyWithCompat);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.issues[0]?.message || 'Dados inválidos.' });
       return;
     }
 
-    const turnstileOk = await verifyTurnstileToken(parsed.data.turnstileToken, req.ip);
-    if (!turnstileOk) {
-      res.status(403).json({ error: 'Falha na verificação Cloudflare Turnstile.' });
+    const turnstileCheck = await verifyTurnstileToken(parsed.data.turnstileToken, {
+      remoteIp: req.ip,
+      expectedAction: 'signup',
+      requestHost: req.hostname,
+    });
+    if (!turnstileCheck.ok) {
+      res.status(403).json({
+        error: turnstileCheck.error || 'Falha na verificação Cloudflare Turnstile.',
+      });
       return;
     }
 

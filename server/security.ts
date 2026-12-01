@@ -25,8 +25,6 @@ export interface GateJwtPayload {
   iat: number;
 }
 
-const usedChallengeNonces = new Set<string>();
-
 export function getAllowedOrigins(): string[] {
   const list = new Set<string>([
     'http://localhost:3000',
@@ -178,68 +176,107 @@ export function verifyGateToken(token: string): boolean {
   }
 }
 
-export function createChallengePayload(): { challengeToken: string; siteKey: string | null } {
-  const nonce = crypto.randomBytes(16).toString('hex');
-  const exp = Date.now() + 10 * 60 * 1000;
-  const raw = `${nonce}.${exp}`;
-  const sig = crypto.createHmac('sha256', config.challengeSecret).update(raw).digest('hex');
+export function createChallengePayload(): {
+  siteKey: string;
+  secretConfigured: boolean;
+} {
   return {
-    challengeToken: `${raw}.${sig}`,
-    siteKey: config.turnstileSiteKey || null,
+    siteKey: config.turnstileSiteKey,
+    secretConfigured: Boolean(config.turnstileSecretKey),
   };
 }
 
-export async function verifyTurnstileToken(token: string, remoteIp?: string): Promise<boolean> {
-  if (!token || typeof token !== 'string' || token.length > 4096) {
-    return false;
+function isTurnstileHostnameAllowed(hostname: string | undefined, requestHost?: string): boolean {
+  if (!hostname) return false;
+  const normalized = hostname.trim().toLowerCase();
+
+  if (config.turnstileHostnames.length > 0) {
+    return config.turnstileHostnames.includes(normalized);
   }
 
-  // Real Cloudflare Turnstile validation when secret key is configured
-  if (config.turnstileSecretKey) {
+  const allowed = new Set<string>();
+  if (requestHost) allowed.add(requestHost.split(':')[0].toLowerCase());
+  if (config.appUrl && config.appUrl !== 'MY_APP_URL') {
     try {
-      const form = new URLSearchParams();
-      form.append('secret', config.turnstileSecretKey);
-      form.append('response', token);
-      if (remoteIp) form.append('remoteip', remoteIp);
-
-      const response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: form.toString(),
-      });
-      if (!response.ok) return false;
-      const data = (await response.json()) as { success?: boolean };
-      return Boolean(data.success);
+      allowed.add(new URL(config.appUrl).hostname.toLowerCase());
     } catch {
-      return false;
+      // ignore invalid APP_URL
     }
   }
+  for (const origin of getAllowedOrigins()) {
+    try {
+      allowed.add(new URL(origin).hostname.toLowerCase());
+    } catch {
+      // ignore
+    }
+  }
+  if (allowed.has(normalized)) return true;
+  if (normalized.endsWith('.run.app')) return true;
+  if (config.nodeEnv !== 'production' && (normalized === 'localhost' || normalized === '127.0.0.1')) {
+    return true;
+  }
+  return false;
+}
 
-  // Fallback HMAC-signed single-use challenge token when Turnstile keys are not configured in preview
-  const parts = token.split('.');
-  if (parts.length !== 3) return false;
-  const [nonce, expStr, sig] = parts;
-  const exp = Number(expStr);
-  if (!nonce || !Number.isFinite(exp) || Date.now() > exp) return false;
-  if (usedChallengeNonces.has(nonce)) return false;
-
-  const expectedSig = crypto
-    .createHmac('sha256', config.challengeSecret)
-    .update(`${nonce}.${expStr}`)
-    .digest('hex');
-
-  const sigBuf = Buffer.from(sig, 'utf8');
-  const expBuf = Buffer.from(expectedSig, 'utf8');
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-    return false;
+export async function verifyTurnstileToken(
+  token: string,
+  options: { remoteIp?: string; expectedAction?: string; requestHost?: string } = {}
+): Promise<{ ok: boolean; error?: string }> {
+  if (typeof token !== 'string' || token.length === 0 || token.length > 2048) {
+    return { ok: false, error: 'Token Cloudflare Turnstile ausente ou inválido.' };
   }
 
-  usedChallengeNonces.add(nonce);
-  if (usedChallengeNonces.size > 5000) {
-    const first = usedChallengeNonces.values().next().value;
-    if (first) usedChallengeNonces.delete(first);
+  if (!config.turnstileSecretKey) {
+    return {
+      ok: false,
+      error:
+        'Chave secreta TURNSTILE_SECRET_KEY não configurada no servidor. Adicione-a nas configurações de Secrets.',
+    };
   }
-  return true;
+
+  try {
+    const form = new URLSearchParams();
+    form.append('secret', config.turnstileSecretKey);
+    form.append('response', token);
+    if (options.remoteIp) form.append('remoteip', options.remoteIp);
+
+    const response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      signal: AbortSignal.timeout(10_000),
+      body: form.toString(),
+    });
+
+    const result = (await response.json().catch(() => ({}))) as {
+      success?: boolean;
+      action?: string;
+      hostname?: string;
+      'error-codes'?: string[];
+    };
+
+    if (!response.ok || !result.success) {
+      const codes = result['error-codes']?.join(', ') || `HTTP ${response.status}`;
+      console.warn(`[Turnstile] siteverify rejected (${codes})`);
+      return {
+        ok: false,
+        error: result['error-codes']?.includes('invalid-input-secret')
+          ? 'Chave secreta TURNSTILE_SECRET_KEY inválida no servidor.'
+          : 'Verificação Cloudflare Turnstile recusada ou expirada.',
+      };
+    }
+
+    if (options.expectedAction && result.action && result.action !== options.expectedAction) {
+      return { ok: false, error: 'Ação do token Turnstile não corresponde ao formulário.' };
+    }
+
+    if (!isTurnstileHostnameAllowed(result.hostname, options.requestHost)) {
+      return { ok: false, error: 'Domínio do token Turnstile não autorizado.' };
+    }
+
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Tempo esgotado ao validar Cloudflare Turnstile.' };
+  }
 }
 
 export function signWebhookPayload(bodyText: string): string {
