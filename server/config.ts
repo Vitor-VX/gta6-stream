@@ -17,11 +17,7 @@ export const config = {
   jwtSecret: runtimeJwtSecret,
   turnstileSecretKey:
     process.env.TURNSTILE_SECRET_KEY?.trim() || process.env.TURNSTILE_SECRET?.trim() || '',
-  turnstileSiteKey:
-    process.env.VITE_TURNSTILE_SITE_KEY?.trim() &&
-    process.env.VITE_TURNSTILE_SITE_KEY.trim().length <= 28
-      ? process.env.VITE_TURNSTILE_SITE_KEY.trim()
-      : '0x4AAAAAAClFToCVq4RSizP5',
+  turnstileSiteKey: process.env.VITE_TURNSTILE_SITE_KEY?.trim() || '',
   turnstileHostnames: (process.env.TURNSTILE_HOSTNAMES ?? '')
     .split(',')
     .map((h) => h.trim().toLowerCase())
