@@ -443,6 +443,20 @@ class StreamEngine {
     return null;
   }
 
+  async isAuthorizedControlToken(userId: string, controlToken: string): Promise<boolean> {
+    if (!controlToken) return false;
+    const decoded = verifyControlToken(controlToken);
+    if (!decoded || decoded.sub !== userId) return false;
+    if (decoded.sessionTokenId !== this.activeSessionTokenId) return false;
+    const session = await db.getSession();
+    const queue = await db.getQueue();
+    return (
+      session.phase === 'playing' &&
+      session.activePlayerId === userId &&
+      queue[0]?.userId === userId
+    );
+  }
+
   async extendActiveSession(secondsToAdd: number, supporterName: string): Promise<boolean> {
     const session = await db.getSession();
     if (session.phase !== 'playing' || !session.phaseEndsAt) {

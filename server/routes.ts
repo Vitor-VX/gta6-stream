@@ -444,20 +444,84 @@ export function createApiRouter(): Router {
   });
 
   // WebRTC / WHEP endpoints matching https://trediogold.online + /cs2/whep + /api/webrtc/offer
-  router.post('/api/webrtc/offer', actionRateLimiter, async (req, res) => {
-    const sdp =
-      typeof req.body === 'string'
-        ? req.body
-        : typeof req.body?.sdp === 'string'
-          ? req.body.sdp
-          : '';
+  router.post(
+    '/api/webrtc/offer',
+    requireAuth,
+    actionRateLimiter,
+    async (req: AuthenticatedRequest, res) => {
+      if (!req.user) return;
+      const controlToken =
+        (typeof req.headers['x-control-token'] === 'string' && req.headers['x-control-token'].trim()) ||
+        (typeof req.body?.controlToken === 'string' && req.body.controlToken.trim()) ||
+        '';
 
-    const result = await proxyWhepOffer(sdp);
-    if (!result.ok) {
-      res.status(result.status).json({ ok: false, error: result.error });
-      return;
+      const authorized = await engine.isAuthorizedControlToken(req.user.sub, controlToken);
+      if (!authorized) {
+        res.status(403).json({
+          ok: false,
+          error: 'Somente o jogador em 1º lugar ativo com JWT de controle pode conectar o canal de input.',
+        });
+        return;
+      }
+
+      const sdp =
+        typeof req.body === 'string'
+          ? req.body
+          : typeof req.body?.sdp === 'string'
+            ? req.body.sdp
+            : '';
+
+      const validated = sdpOfferSchema.safeParse(sdp);
+      if (!validated.success) {
+        res.status(400).json({ ok: false, error: validated.error.issues[0]?.message || 'SDP inválida.' });
+        return;
+      }
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      try {
+        const upstream = await fetch(`${config.webrtcOrigin}/api/webrtc/offer`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sdp: validated.data }),
+          signal: controller.signal,
+        });
+        clearTimeout(timeout);
+        if (!upstream.ok) {
+          res.status(upstream.status).json({
+            ok: false,
+            error: `Sinalização de controle respondeu com status ${upstream.status}.`,
+          });
+          return;
+        }
+        const data = (await upstream.json()) as { sdp?: string };
+        if (!data?.sdp) {
+          res.status(502).json({ ok: false, error: 'Resposta sem SDP answer.' });
+          return;
+        }
+        res.json({ ok: true, sdp: data.sdp });
+      } catch (err) {
+        clearTimeout(timeout);
+        const message = err instanceof Error ? err.message : 'Falha na sinalização WebRTC.';
+        res.status(503).json({ ok: false, error: message });
+      }
     }
-    res.json({ ok: true, sdp: result.sdpAnswer, location: result.location });
+  );
+
+  router.options('/cs2/whep', async (_req, res) => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3500);
+    try {
+      const upstream = await fetch(`${config.webrtcOrigin}${config.whepPath}`, {
+        method: 'OPTIONS',
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      res.status(upstream.ok ? 204 : upstream.status).end();
+    } catch {
+      clearTimeout(timeout);
+      res.status(503).end();
+    }
   });
 
   router.post(
@@ -495,11 +559,12 @@ export function createApiRouter(): Router {
         const data = (await upstream.json()) as Record<string, unknown>;
         res.json({
           source: 'upstream',
-          bitrateKbps: Number(data.bitrateKbps || data.bitrate || 6500),
-          fps: Number(data.fps || 60),
-          rttMs: Number(data.rttMs || data.rtt || 24),
-          packetLossPct: Number(data.packetLossPct || 0),
-          resolution: String(data.resolution || '1920x1080'),
+          captureMs: Number(data.captureMs ?? 0),
+          maxCaptureMs: Number(data.maxCaptureMs ?? 0),
+          pipeWriteMs: Number(data.pipeWriteMs ?? 0),
+          estEncodeMs: Number(data.estEncodeMs ?? 0),
+          ffmpegSpeed: (data.ffmpegSpeed as string | number) ?? '1.0',
+          actualFps: Number(data.actualFps ?? data.fps ?? 60),
           whepOnline: true,
           updatedAt: Date.now(),
         });
@@ -511,11 +576,12 @@ export function createApiRouter(): Router {
 
     res.json({
       source: 'relay_fallback',
-      bitrateKbps: 0,
-      fps: 0,
-      rttMs: 0,
-      packetLossPct: 0,
-      resolution: '1920x1080',
+      captureMs: 0,
+      maxCaptureMs: 0,
+      pipeWriteMs: 0,
+      estEncodeMs: 0,
+      ffmpegSpeed: '--',
+      actualFps: 0,
       whepOnline: false,
       updatedAt: Date.now(),
     });

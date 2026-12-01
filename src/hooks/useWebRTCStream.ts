@@ -1,190 +1,826 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StreamMetricsSnapshot } from '../../shared/types';
-import type { ControlInputPayload } from './useStreamSocket';
+import { getControlToken, getUserToken } from '../utils/api';
 
-export type WebRTCConnectionPhase = 'idle' | 'connecting' | 'live' | 'standby';
+const BACKEND_ORIGIN = 'https://trediogold.online';
+const ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+];
+
+const MOUSE_PKT_DELTA = 1;
+const MOUSE_PKT_DELTA_TS = 6;
+
+export type VideoPhase = 'idle' | 'connecting' | 'live' | 'standby';
+export type InputPhase = 'disconnected' | 'connecting' | 'connected' | 'error';
+
+export interface PipelineTelemetry {
+  captureMs: number;
+  maxCaptureMs: number;
+  pipeMs: number;
+  encodeMs: number;
+  ffmpegSpeed: string | number;
+  actualFps: number;
+  rttMs: number;
+  jitterMs: number;
+  packetsLost: number;
+  packetsReceived: number;
+  decodeMs: number;
+  jitterBufferMs: number;
+  maxJitterBufferMs: number;
+  renderDelayMs: number;
+  maxRenderDelayMs: number;
+  pongRttMs: number;
+  inputRttMs: number;
+  bridgeMs: number;
+  dcMs: number;
+  totalPipelineMs: number;
+}
+
+export type InputMessagePayload =
+  | { type: 'keydown'; code: string }
+  | { type: 'keyup'; code: string }
+  | { type: 'mousedown'; button: 'left' | 'middle' | 'right' }
+  | { type: 'mouseup'; button: 'left' | 'middle' | 'right' }
+  | { type: 'gamepad_button'; button: string; pressed: boolean }
+  | { type: 'gamepad_stick'; stick: 'left' | 'right'; x: number; y: number };
 
 interface UseWebRTCStreamOptions {
   enabled: boolean;
+  canControl: boolean;
+  controlEnabled: boolean;
   videoRef: React.RefObject<HTMLVideoElement | null>;
 }
 
-export function useWebRTCStream({ enabled, videoRef }: UseWebRTCStreamOptions) {
-  const [phase, setPhase] = useState<WebRTCConnectionPhase>('idle');
+function sanitizeSdp(sdp: string): string {
+  return (
+    sdp
+      .replace(/\r\n/g, '\n')
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('a=max-message-size:'))
+      .join('\n')
+      .trim() + '\n'
+  );
+}
+
+function decodeChannelData(data: unknown): string {
+  if (typeof data === 'string') return data;
+  if (data instanceof ArrayBuffer) return new TextDecoder().decode(data);
+  if (ArrayBuffer.isView(data)) return new TextDecoder().decode(data);
+  return String(data);
+}
+
+function applyLowBufferHint(pc: RTCPeerConnection | null): void {
+  if (!pc || typeof pc.getReceivers !== 'function') return;
+  for (const receiver of pc.getReceivers()) {
+    try {
+      if ('jitterBufferTarget' in receiver) {
+        (receiver as RTCRtpReceiver & { jitterBufferTarget?: number }).jitterBufferTarget = 0;
+      }
+    } catch {
+      // ignore unsupported browser property
+    }
+  }
+}
+
+async function probeWhepEndpoint(url: string): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 3500);
+  try {
+    const res = await fetch(url, { method: 'OPTIONS', signal: controller.signal });
+    window.clearTimeout(timer);
+    return res.ok || res.status === 204 || res.status === 405;
+  } catch {
+    window.clearTimeout(timer);
+    return false;
+  }
+}
+
+export function useWebRTCStream({
+  enabled,
+  canControl,
+  controlEnabled,
+  videoRef,
+}: UseWebRTCStreamOptions) {
+  const [videoPhase, setVideoPhase] = useState<VideoPhase>('idle');
+  const [inputPhase, setInputPhase] = useState<InputPhase>('disconnected');
   const [statusDetail, setStatusDetail] = useState<string>('Aguardando inicialização da transmissão');
-  const [metrics, setMetrics] = useState<StreamMetricsSnapshot>({
-    source: 'relay_fallback',
-    bitrateKbps: 0,
-    fps: 0,
+  const [telemetry, setTelemetry] = useState<PipelineTelemetry>({
+    captureMs: 0,
+    maxCaptureMs: 0,
+    pipeMs: 0,
+    encodeMs: 0,
+    ffmpegSpeed: '--',
+    actualFps: 0,
     rttMs: 0,
-    packetLossPct: 0,
-    resolution: '1920x1080',
-    whepOnline: false,
-    updatedAt: Date.now(),
+    jitterMs: 0,
+    packetsLost: 0,
+    packetsReceived: 0,
+    decodeMs: 0,
+    jitterBufferMs: 0,
+    maxJitterBufferMs: 0,
+    renderDelayMs: 0,
+    maxRenderDelayMs: 0,
+    pongRttMs: 0,
+    inputRttMs: 0,
+    bridgeMs: 0,
+    dcMs: 0,
+    totalPipelineMs: 0,
   });
-  const [dataChannelsReady, setDataChannelsReady] = useState({ input: false, mouse: false });
 
-  const pcRef = useRef<RTCPeerConnection | null>(null);
-  const inputDcRef = useRef<RTCDataChannel | null>(null);
-  const mouseDcRef = useRef<RTCDataChannel | null>(null);
+  const videoPeerRef = useRef<RTCPeerConnection | null>(null);
+  const videoReconnectRef = useRef<number | null>(null);
+  const inputPeerRef = useRef<RTCPeerConnection | null>(null);
+  const inputChannelRef = useRef<RTCDataChannel | null>(null);
+  const mouseChannelRef = useRef<RTCDataChannel | null>(null);
+  const inputConnectingRef = useRef(false);
+  const inputReconnectRef = useRef<number | null>(null);
 
-  const closeConnection = useCallback(() => {
-    inputDcRef.current?.close();
-    mouseDcRef.current?.close();
-    pcRef.current?.close();
-    inputDcRef.current = null;
-    mouseDcRef.current = null;
-    pcRef.current = null;
-    setDataChannelsReady({ input: false, mouse: false });
+  const pendingQueueRef = useRef<string[]>([]);
+  const heldKeysRef = useRef<Set<string>>(new Set());
+  const heldButtonsRef = useRef<Set<'left' | 'middle' | 'right'>>(new Set());
+  const heldPadButtonsRef = useRef<Set<string>>(new Set());
+
+  const mousePktCountRef = useRef(0);
+  const pendingMouseDxRef = useRef(0);
+  const pendingMouseDyRef = useRef(0);
+  const mouseBufRef = useRef(new DataView(new ArrayBuffer(13)));
+
+  // Telemetry accumulators
+  const prevDecodeRef = useRef({ time: 0, frames: 0 });
+  const prevJbRef = useRef({ delay: 0, emitted: 0 });
+  const telemetryRef = useRef<PipelineTelemetry>(telemetry);
+  telemetryRef.current = telemetry;
+
+  const canSendInputRef = useRef(false);
+  canSendInputRef.current = Boolean(enabled && canControl && controlEnabled);
+
+  const handleChannelMessage = useCallback((ev: MessageEvent) => {
+    try {
+      const raw = decodeChannelData(ev.data);
+      const msg = JSON.parse(raw) as Record<string, unknown>;
+      const refTs =
+        typeof msg.clientTs === 'number'
+          ? msg.clientTs
+          : typeof msg.ts === 'number'
+            ? msg.ts
+            : null;
+      if (refTs === null) return;
+
+      const rtt = performance.now() - refTs;
+      if (msg.type === 'pong') {
+        setTelemetry((prev) => ({ ...prev, pongRttMs: rtt }));
+      } else if (msg.type === 'input_ack') {
+        setTelemetry((prev) => ({
+          ...prev,
+          inputRttMs: rtt,
+          bridgeMs: Number(msg.bridgeMs ?? 0),
+          dcMs: Number(msg.dcMs ?? msg.wsMs ?? 0),
+        }));
+      }
+    } catch {
+      // ignore non-telemetry packets
+    }
   }, []);
 
-  const connect = useCallback(async () => {
-    if (!enabled) return;
-    closeConnection();
-    setPhase('connecting');
-    setStatusDetail('Negociando sessão WebRTC / WHEP com trediogold.online...');
+  const releaseAll = useCallback(() => {
+    pendingMouseDxRef.current = 0;
+    pendingMouseDyRef.current = 0;
+
+    const dc = inputChannelRef.current;
+    if (dc && dc.readyState === 'open') {
+      for (const code of heldKeysRef.current) {
+        try {
+          dc.send(JSON.stringify({ type: 'keyup', code }));
+        } catch {
+          // ignore
+        }
+      }
+      for (const button of heldButtonsRef.current) {
+        try {
+          dc.send(JSON.stringify({ type: 'mouseup', button }));
+        } catch {
+          // ignore
+        }
+      }
+      for (const padBtn of heldPadButtonsRef.current) {
+        try {
+          dc.send(JSON.stringify({ type: 'gamepad_button', button: padBtn, pressed: false }));
+        } catch {
+          // ignore
+        }
+      }
+    }
+    heldKeysRef.current.clear();
+    heldButtonsRef.current.clear();
+    heldPadButtonsRef.current.clear();
+  }, []);
+
+  const closeInputChannel = useCallback(() => {
+    if (inputReconnectRef.current) {
+      window.clearTimeout(inputReconnectRef.current);
+      inputReconnectRef.current = null;
+    }
+    inputConnectingRef.current = false;
+    pendingQueueRef.current.length = 0;
+
+    if (mouseChannelRef.current) {
+      mouseChannelRef.current.removeEventListener('message', handleChannelMessage);
+      try {
+        mouseChannelRef.current.close();
+      } catch {
+        // ignore
+      }
+      mouseChannelRef.current = null;
+    }
+    if (inputChannelRef.current) {
+      inputChannelRef.current.removeEventListener('message', handleChannelMessage);
+      try {
+        inputChannelRef.current.close();
+      } catch {
+        // ignore
+      }
+      inputChannelRef.current = null;
+    }
+    if (inputPeerRef.current) {
+      try {
+        inputPeerRef.current.close();
+      } catch {
+        // ignore
+      }
+      inputPeerRef.current = null;
+    }
+    setInputPhase('disconnected');
+  }, [handleChannelMessage]);
+
+  const sendMouseDeltaDirect = useCallback((dx: number, dy: number) => {
+    if (!canSendInputRef.current) return;
+    const ix = Math.max(-32768, Math.min(32767, Math.trunc(dx))) | 0;
+    const iy = Math.max(-32768, Math.min(32767, Math.trunc(dy))) | 0;
+    if (ix === 0 && iy === 0) return;
+
+    const ch = mouseChannelRef.current;
+    if (!ch || ch.readyState !== 'open') return;
+    if (ch.bufferedAmount > 32768) return;
+
+    mousePktCountRef.current = (mousePktCountRef.current + 1) & 0xffff;
+    const withTs = mousePktCountRef.current % 8 === 0;
+    const view = mouseBufRef.current;
+    view.setUint8(0, withTs ? MOUSE_PKT_DELTA_TS : MOUSE_PKT_DELTA);
+    view.setInt16(1, ix, true);
+    view.setInt16(3, iy, true);
+    if (withTs) view.setFloat64(5, performance.now(), true);
 
     try {
-      const pc = new RTCPeerConnection({
-        iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-      });
-      pcRef.current = pc;
+      ch.send(view.buffer.slice(0, withTs ? 13 : 5));
+    } catch {
+      // ignore send errors
+    }
+  }, []);
 
-      pc.addTransceiver('video', { direction: 'recvonly' });
-      pc.addTransceiver('audio', { direction: 'recvonly' });
-
-      // Create ordered input & low-latency mouse DataChannels per architecture spec
-      const inputDc = pc.createDataChannel('input', { ordered: true });
-      const mouseDc = pc.createDataChannel('mouse', { ordered: false, maxRetransmits: 0 });
-      inputDcRef.current = inputDc;
-      mouseDcRef.current = mouseDc;
-
-      inputDc.onopen = () => setDataChannelsReady((prev) => ({ ...prev, input: true }));
-      inputDc.onclose = () => setDataChannelsReady((prev) => ({ ...prev, input: false }));
-      mouseDc.onopen = () => setDataChannelsReady((prev) => ({ ...prev, mouse: true }));
-      mouseDc.onclose = () => setDataChannelsReady((prev) => ({ ...prev, mouse: false }));
-
-      pc.ontrack = (event) => {
-        const videoEl = videoRef.current;
-        if (videoEl && event.streams[0]) {
-          videoEl.srcObject = event.streams[0];
-          void videoEl.play().catch(() => {
-            // Browser autoplay policy may wait for user gesture
-          });
-          setPhase('live');
-          setStatusDetail('Transmissão WebRTC ativa');
+  // Binary mouse delta RAF flush loop (1:1 from reference HTML)
+  useEffect(() => {
+    let rafId = 0;
+    const flushMouseLoop = () => {
+      if (pendingMouseDxRef.current !== 0 || pendingMouseDyRef.current !== 0) {
+        const ix = Math.trunc(pendingMouseDxRef.current);
+        const iy = Math.trunc(pendingMouseDyRef.current);
+        if (ix !== 0 || iy !== 0) {
+          pendingMouseDxRef.current -= ix;
+          pendingMouseDyRef.current -= iy;
+          sendMouseDeltaDirect(ix, iy);
         }
-      };
+      }
+      rafId = window.requestAnimationFrame(flushMouseLoop);
+    };
+    rafId = window.requestAnimationFrame(flushMouseLoop);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [sendMouseDeltaDirect]);
 
-      pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'connected') {
-          setPhase('live');
-          setStatusDetail('Transmissão WebRTC ativa');
-        } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
-          setPhase('standby');
-          setStatusDetail('Conexão WHEP em espera — canal pronto para reconexão');
+  const queueMouseDelta = useCallback((dx: number, dy: number) => {
+    if (!canSendInputRef.current) return;
+    const ndx = Number(dx);
+    const ndy = Number(dy);
+    if (!Number.isFinite(ndx) || !Number.isFinite(ndy)) return;
+    pendingMouseDxRef.current += ndx;
+    pendingMouseDyRef.current += ndy;
+  }, []);
+
+  const sendRaw = useCallback((message: InputMessagePayload) => {
+    if (!canSendInputRef.current) return;
+    const payload = { ...message, clientTs: performance.now() };
+    const data = JSON.stringify(payload);
+    const dc = inputChannelRef.current;
+
+    if (dc && dc.readyState === 'open') {
+      try {
+        dc.send(data);
+      } catch {
+        // ignore
+      }
+    } else if (
+      inputPeerRef.current &&
+      (inputConnectingRef.current || dc?.readyState === 'connecting') &&
+      pendingQueueRef.current.length < 512
+    ) {
+      pendingQueueRef.current.push(data);
+    }
+  }, []);
+
+  const setKeyHeld = useCallback(
+    (code: string, pressed: boolean) => {
+      if (!canSendInputRef.current) return;
+      if (pressed) {
+        if (heldKeysRef.current.has(code)) return;
+        heldKeysRef.current.add(code);
+        sendRaw({ type: 'keydown', code });
+      } else {
+        if (!heldKeysRef.current.delete(code)) return;
+        sendRaw({ type: 'keyup', code });
+      }
+    },
+    [sendRaw]
+  );
+
+  const setMouseBtnHeld = useCallback(
+    (button: 'left' | 'middle' | 'right', pressed: boolean) => {
+      if (!canSendInputRef.current) return;
+      if (pressed) {
+        if (heldButtonsRef.current.has(button)) return;
+        heldButtonsRef.current.add(button);
+        sendRaw({ type: 'mousedown', button });
+      } else {
+        if (!heldButtonsRef.current.delete(button)) return;
+        sendRaw({ type: 'mouseup', button });
+      }
+    },
+    [sendRaw]
+  );
+
+  const setPadButton = useCallback(
+    (buttonName: string, pressed: boolean) => {
+      if (!buttonName || !canSendInputRef.current) return;
+      if (pressed) {
+        if (heldPadButtonsRef.current.has(buttonName)) return;
+        heldPadButtonsRef.current.add(buttonName);
+        sendRaw({ type: 'gamepad_button', button: buttonName, pressed: true });
+      } else {
+        if (!heldPadButtonsRef.current.delete(buttonName)) return;
+        sendRaw({ type: 'gamepad_button', button: buttonName, pressed: false });
+      }
+    },
+    [sendRaw]
+  );
+
+  const sendStick = useCallback(
+    (stick: 'left' | 'right', x: number, y: number) => {
+      if (!canSendInputRef.current) return;
+      sendRaw({ type: 'gamepad_stick', stick, x, y });
+    },
+    [sendRaw]
+  );
+
+  const connectInputPeer = useCallback(async () => {
+    if (!canSendInputRef.current || inputConnectingRef.current) return;
+
+    const existingPeer = inputPeerRef.current;
+    const existingDc = inputChannelRef.current;
+    if (
+      existingPeer &&
+      existingPeer.connectionState !== 'closed' &&
+      existingPeer.connectionState !== 'failed' &&
+      existingDc &&
+      (existingDc.readyState === 'open' || existingDc.readyState === 'connecting')
+    ) {
+      setInputPhase(existingDc.readyState === 'open' ? 'connected' : 'connecting');
+      return;
+    }
+
+    closeInputChannel();
+    inputConnectingRef.current = true;
+    setInputPhase('connecting');
+
+    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    inputPeerRef.current = pc;
+
+    pc.onconnectionstatechange = () => {
+      if (inputPeerRef.current !== pc) return;
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        inputConnectingRef.current = false;
+        if (!canSendInputRef.current) {
+          setInputPhase('disconnected');
+          return;
         }
-      };
+        setInputPhase('error');
+        if (inputReconnectRef.current) window.clearTimeout(inputReconnectRef.current);
+        inputReconnectRef.current = window.setTimeout(() => void connectInputPeer(), 600);
+      }
+    };
 
+    const dc = pc.createDataChannel('input', { ordered: true });
+    const mdc = pc.createDataChannel('mouse', { ordered: false, maxRetransmits: 0 });
+    mdc.binaryType = 'arraybuffer';
+    mousePktCountRef.current = 0;
+
+    inputChannelRef.current = dc;
+    mouseChannelRef.current = mdc;
+
+    dc.addEventListener('message', handleChannelMessage);
+    mdc.addEventListener('message', handleChannelMessage);
+
+    dc.onopen = () => {
+      if (inputChannelRef.current !== dc) return;
+      inputConnectingRef.current = false;
+      while (pendingQueueRef.current.length) {
+        const next = pendingQueueRef.current.shift();
+        if (next) {
+          try {
+            dc.send(next);
+          } catch {
+            // ignore
+          }
+        }
+      }
+      setInputPhase('connected');
+    };
+
+    dc.onclose = () => {
+      if (inputChannelRef.current !== dc) return;
+      inputConnectingRef.current = false;
+      if (!canSendInputRef.current) {
+        setInputPhase('disconnected');
+        return;
+      }
+      setInputPhase('connecting');
+      if (inputReconnectRef.current) window.clearTimeout(inputReconnectRef.current);
+      inputReconnectRef.current = window.setTimeout(() => void connectInputPeer(), 600);
+    };
+
+    try {
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
 
-      // Primary WHEP endpoint (/cs2/whep), fallback to /api/webrtc/offer
-      let answerSdp: string | null = null;
-
-      try {
-        const whepRes = await fetch('/cs2/whep', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/sdp' },
-          body: offer.sdp || '',
+      if (pc.iceGatheringState !== 'complete') {
+        await new Promise<void>((resolve) => {
+          const timeout = window.setTimeout(resolve, 2500);
+          pc.addEventListener('icegatheringstatechange', () => {
+            if (pc.iceGatheringState === 'complete') {
+              window.clearTimeout(timeout);
+              resolve();
+            }
+          });
         });
-        if (whepRes.ok) {
-          answerSdp = await whepRes.text();
-        }
-      } catch {
-        // Fallback to /api/webrtc/offer below
       }
 
-      if (!answerSdp) {
-        const offerRes = await fetch('/api/webrtc/offer', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sdp: offer.sdp || '' }),
-        });
-        if (offerRes.ok) {
-          const data = (await offerRes.json()) as { sdp?: string };
-          if (data.sdp) answerSdp = data.sdp;
-        }
+      const userToken = getUserToken();
+      const controlToken = getControlToken();
+      if (!userToken || !controlToken) {
+        throw new Error('JWT de controle ausente.');
       }
 
-      if (!answerSdp) {
-        closeConnection();
-        setPhase('standby');
+      const resp = await fetch('/api/webrtc/offer', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${userToken}`,
+          'X-Control-Token': controlToken,
+        },
+        body: JSON.stringify({ sdp: pc.localDescription?.sdp || '', controlToken }),
+      });
+
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = (await resp.json()) as { sdp?: string };
+      if (!data?.sdp) throw new Error('Resposta sem SDP answer');
+
+      await pc.setRemoteDescription({
+        type: 'answer',
+        sdp: sanitizeSdp(data.sdp),
+      });
+    } catch {
+      inputConnectingRef.current = false;
+      if (!canSendInputRef.current) {
+        setInputPhase('disconnected');
+        return;
+      }
+      setInputPhase('error');
+      if (inputReconnectRef.current) window.clearTimeout(inputReconnectRef.current);
+      inputReconnectRef.current = window.setTimeout(() => void connectInputPeer(), 1200);
+    }
+  }, [closeInputChannel, handleChannelMessage]);
+
+  const startVideo = useCallback(async () => {
+    if (!enabled) return;
+
+    if (videoPeerRef.current) {
+      videoPeerRef.current.onconnectionstatechange = null;
+      videoPeerRef.current.close();
+      videoPeerRef.current = null;
+    }
+    if (videoReconnectRef.current) {
+      window.clearTimeout(videoReconnectRef.current);
+      videoReconnectRef.current = null;
+    }
+
+    setVideoPhase('connecting');
+    setStatusDetail('Verificando túnel WHEP (/cs2/whep)...');
+
+    // Probe proxy first, then direct origin if needed
+    let targetWhepUrl = '/cs2/whep';
+    const proxyReachable = await probeWhepEndpoint('/cs2/whep');
+    if (!proxyReachable) {
+      const directUrl = `${BACKEND_ORIGIN}/cs2/whep`;
+      const directReachable = await probeWhepEndpoint(directUrl);
+      if (directReachable) {
+        targetWhepUrl = directUrl;
+      } else {
+        setVideoPhase('standby');
         setStatusDetail(
-          'Servidor de vídeo WHEP (trediogold.online) offline ou aguardando stream. Fila, chat, música e comandos seguem ativos.'
+          'Servidor WHEP (trediogold.online) offline ou aguardando stream. Fila, chat e interações continuam ativos.'
         );
         return;
       }
+    }
 
-      await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
+    const peer = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    videoPeerRef.current = peer;
+    prevDecodeRef.current = { time: 0, frames: 0 };
+    prevJbRef.current = { delay: 0, emitted: 0 };
+
+    peer.addTransceiver('video', { direction: 'recvonly' });
+    peer.addTransceiver('audio', { direction: 'recvonly' });
+    applyLowBufferHint(peer);
+
+    const stream = new MediaStream();
+    const videoEl = videoRef.current;
+    if (videoEl) {
+      if ('playoutDelayHint' in videoEl) {
+        (videoEl as HTMLVideoElement & { playoutDelayHint?: number }).playoutDelayHint = 0;
+      }
+      videoEl.srcObject = stream;
+    }
+
+    peer.ontrack = (event) => {
+      if (event.receiver && 'jitterBufferTarget' in event.receiver) {
+        try {
+          (event.receiver as RTCRtpReceiver & { jitterBufferTarget?: number }).jitterBufferTarget = 0;
+        } catch {
+          // ignore
+        }
+      }
+      applyLowBufferHint(peer);
+
+      const targetStream = event.streams && event.streams[0] ? event.streams[0] : stream;
+      if (!event.streams || !event.streams[0]) {
+        if (!stream.getTracks().includes(event.track)) {
+          stream.addTrack(event.track);
+        }
+      }
+
+      if (videoRef.current) {
+        if (videoRef.current.srcObject !== targetStream) {
+          videoRef.current.srcObject = targetStream;
+        }
+        void videoRef.current.play().catch(() => undefined);
+      }
+
+      setVideoPhase('live');
+      setStatusDetail('Transmissão WebRTC WHEP conectada');
+    };
+
+    peer.onconnectionstatechange = () => {
+      if (videoPeerRef.current !== peer) return;
+      if (peer.connectionState === 'connected') {
+        setVideoPhase('live');
+        setStatusDetail('Transmissão WebRTC WHEP conectada');
+      } else if (peer.connectionState === 'failed' || peer.connectionState === 'disconnected') {
+        setVideoPhase('standby');
+        setStatusDetail('Vídeo desconectado — reconectando...');
+        if (videoReconnectRef.current) window.clearTimeout(videoReconnectRef.current);
+        videoReconnectRef.current = window.setTimeout(() => void startVideo(), 1200);
+      }
+    };
+
+    try {
+      const offer = await peer.createOffer();
+      await peer.setLocalDescription(offer);
+
+      if (peer.iceGatheringState !== 'complete') {
+        await new Promise<void>((resolve) => {
+          const timeout = window.setTimeout(resolve, 5000);
+          peer.addEventListener('icegatheringstatechange', () => {
+            if (peer.iceGatheringState === 'complete') {
+              window.clearTimeout(timeout);
+              resolve();
+            }
+          });
+        });
+      }
+
+      const response = await fetch(targetWhepUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/sdp' },
+        body: peer.localDescription?.sdp || '',
+      });
+      if (!response.ok) throw new Error(`WHEP ${response.status}`);
+
+      const answerSdp = await response.text();
+      await peer.setRemoteDescription({ type: 'answer', sdp: answerSdp });
+      applyLowBufferHint(peer);
     } catch {
-      closeConnection();
-      setPhase('standby');
+      peer.close();
+      if (videoPeerRef.current === peer) {
+        videoPeerRef.current = null;
+      }
+      setVideoPhase('standby');
       setStatusDetail('Canal WHEP em standby. Clique em Reconectar quando a origem estiver transmitindo.');
     }
-  }, [closeConnection, enabled, videoRef]);
+  }, [enabled, videoRef]);
 
+  // Manage video peer lifecycle
   useEffect(() => {
     if (!enabled) return;
-    void connect();
+    void startVideo();
     return () => {
-      closeConnection();
+      if (videoReconnectRef.current) window.clearTimeout(videoReconnectRef.current);
+      if (videoPeerRef.current) {
+        videoPeerRef.current.close();
+        videoPeerRef.current = null;
+      }
     };
-  }, [enabled, connect, closeConnection]);
+  }, [enabled, startVideo]);
 
-  // Poll /api/metrics + local RTCPeerConnection stats
+  // Manage input peer lifecycle strictly gated by canControl && controlEnabled
+  useEffect(() => {
+    if (enabled && canControl && controlEnabled) {
+      void connectInputPeer();
+    } else {
+      releaseAll();
+      closeInputChannel();
+    }
+    return () => {
+      releaseAll();
+      closeInputChannel();
+    };
+  }, [enabled, canControl, controlEnabled, connectInputPeer, releaseAll, closeInputChannel]);
+
+  // requestVideoFrameCallback render delay tracking
+  useEffect(() => {
+    const videoEl = videoRef.current;
+    if (!enabled || !videoEl || !('requestVideoFrameCallback' in videoEl)) return;
+    let active = true;
+    let cbId = 0;
+
+    const onFrame: VideoFrameRequestCallback = (_now, metadata) => {
+      if (!active) return;
+      if (metadata.expectedDisplayTime && metadata.presentationTime) {
+        const diff = Math.max(0, metadata.expectedDisplayTime - metadata.presentationTime);
+        setTelemetry((prev) => ({
+          ...prev,
+          renderDelayMs: diff,
+          maxRenderDelayMs: Math.max(prev.maxRenderDelayMs, diff),
+        }));
+      }
+      cbId = videoEl.requestVideoFrameCallback(onFrame);
+    };
+
+    cbId = videoEl.requestVideoFrameCallback(onFrame);
+    return () => {
+      active = false;
+      if ('cancelVideoFrameCallback' in videoEl && cbId) {
+        videoEl.cancelVideoFrameCallback(cbId);
+      }
+    };
+  }, [enabled, videoRef]);
+
+  // Poll /api/metrics, DataChannel ping, and WebRTC getStats()
   useEffect(() => {
     if (!enabled) return;
-    let active = true;
 
-    const poll = async () => {
+    const metricsTimer = window.setInterval(async () => {
       try {
         const res = await fetch('/api/metrics');
-        if (res.ok && active) {
-          const serverMetrics = (await res.json()) as StreamMetricsSnapshot;
-          setMetrics(serverMetrics);
-        }
+        if (!res.ok) return;
+        const m = (await res.json()) as StreamMetricsSnapshot;
+        setTelemetry((prev) => ({
+          ...prev,
+          captureMs: m.captureMs ?? 0,
+          maxCaptureMs: m.maxCaptureMs ?? 0,
+          pipeMs: m.pipeWriteMs ?? 0,
+          encodeMs: m.estEncodeMs ?? 0,
+          ffmpegSpeed: m.ffmpegSpeed ?? '--',
+          actualFps: m.actualFps ?? 0,
+        }));
       } catch {
         // ignore transient metrics error
       }
-    };
+    }, 1000);
 
-    void poll();
-    const timer = window.setInterval(poll, 5000);
+    const pingTimer = window.setInterval(() => {
+      const dc = inputChannelRef.current;
+      if (dc && dc.readyState === 'open') {
+        const now = performance.now();
+        try {
+          dc.send(JSON.stringify({ type: 'ping', ts: now, clientTs: now }));
+        } catch {
+          // ignore
+        }
+      }
+    }, 1000);
+
+    const statsTimer = window.setInterval(async () => {
+      const pc = videoPeerRef.current;
+      if (!pc) return;
+      try {
+        const stats = await pc.getStats();
+        let nextRtt = telemetryRef.current.rttMs;
+        let nextJitter = telemetryRef.current.jitterMs;
+        let nextLost = telemetryRef.current.packetsLost;
+        let nextReceived = telemetryRef.current.packetsReceived;
+        let nextDecode = telemetryRef.current.decodeMs;
+        let nextJb = telemetryRef.current.jitterBufferMs;
+        let nextMaxJb = telemetryRef.current.maxJitterBufferMs;
+
+        stats.forEach((report) => {
+          if (
+            report.type === 'candidate-pair' &&
+            report.state === 'succeeded' &&
+            report.currentRoundTripTime != null
+          ) {
+            nextRtt = report.currentRoundTripTime * 1000;
+          }
+          if (report.type === 'inbound-rtp' && report.kind === 'video') {
+            nextJitter = (report.jitter || 0) * 1000;
+            nextLost = report.packetsLost || 0;
+            nextReceived = report.packetsReceived || 0;
+
+            if (report.framesDecoded > prevDecodeRef.current.frames) {
+              const dTime = report.totalDecodeTime - prevDecodeRef.current.time;
+              const dFrames = report.framesDecoded - prevDecodeRef.current.frames;
+              nextDecode = (dTime / dFrames) * 1000;
+              prevDecodeRef.current = {
+                time: report.totalDecodeTime,
+                frames: report.framesDecoded,
+              };
+            }
+
+            if (report.jitterBufferEmittedCount > prevJbRef.current.emitted) {
+              const dJb = report.jitterBufferDelay - prevJbRef.current.delay;
+              const dEmitted = report.jitterBufferEmittedCount - prevJbRef.current.emitted;
+              nextJb = (dJb / dEmitted) * 1000;
+              nextMaxJb = Math.max(nextMaxJb, nextJb);
+              prevJbRef.current = {
+                delay: report.jitterBufferDelay,
+                emitted: report.jitterBufferEmittedCount,
+              };
+            }
+          }
+        });
+
+        const totalPipeline =
+          telemetryRef.current.captureMs +
+          telemetryRef.current.pipeMs +
+          telemetryRef.current.encodeMs +
+          nextRtt / 2 +
+          nextDecode +
+          nextJb +
+          telemetryRef.current.renderDelayMs;
+
+        setTelemetry((prev) => ({
+          ...prev,
+          rttMs: nextRtt,
+          jitterMs: nextJitter,
+          packetsLost: nextLost,
+          packetsReceived: nextReceived,
+          decodeMs: nextDecode,
+          jitterBufferMs: nextJb,
+          maxJitterBufferMs: nextMaxJb,
+          totalPipelineMs: totalPipeline,
+        }));
+      } catch {
+        // ignore stats error
+      }
+    }, 500);
+
     return () => {
-      active = false;
-      window.clearInterval(timer);
+      window.clearInterval(metricsTimer);
+      window.clearInterval(pingTimer);
+      window.clearInterval(statsTimer);
     };
   }, [enabled]);
 
-  const sendDataChannelPacket = useCallback(
-    (channel: 'input' | 'mouse', payload: ControlInputPayload): boolean => {
-      const dc = channel === 'mouse' ? mouseDcRef.current : inputDcRef.current;
-      if (dc && dc.readyState === 'open') {
-        dc.send(JSON.stringify(payload));
-        return true;
-      }
-      return false;
-    },
-    []
-  );
-
   return {
-    phase,
+    videoPhase,
+    inputPhase,
     statusDetail,
-    metrics,
-    dataChannelsReady,
-    reconnect: connect,
-    sendDataChannelPacket,
+    telemetry,
+    reconnectVideo: startVideo,
+    connectInputPeer,
+    closeInputChannel,
+    queueMouseDelta,
+    setKeyHeld,
+    setMouseBtnHeld,
+    setPadButton,
+    sendStick,
+    releaseAll,
   };
 }

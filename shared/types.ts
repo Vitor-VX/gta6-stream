@@ -77,11 +77,12 @@ export interface RankingEntry {
 
 export interface StreamMetricsSnapshot {
   source: 'upstream' | 'relay_fallback';
-  bitrateKbps: number;
-  fps: number;
-  rttMs: number;
-  packetLossPct: number;
-  resolution: string;
+  captureMs: number;
+  maxCaptureMs: number;
+  pipeWriteMs: number;
+  estEncodeMs: number;
+  ffmpegSpeed: string | number;
+  actualFps: number;
   whepOnline: boolean;
   updatedAt: number;
 }

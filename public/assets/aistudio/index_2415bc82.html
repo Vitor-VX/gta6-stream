@@ -1,0 +1,1762 @@
+<!doctype html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>Cs2Lan · Remote Play</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font: 16px/1.5 system-ui, sans-serif;
+      background: #090d14;
+      color: #edf2fa;
+      --sat: env(safe-area-inset-top, 0px);
+      --sab: env(safe-area-inset-bottom, 0px);
+      --sal: env(safe-area-inset-left, 0px);
+      --sar: env(safe-area-inset-right, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    body {
+      margin: 0;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background: #000;
+    }
+
+    main {
+      width: 100vw;
+      height: 100dvh;
+    }
+
+    #mode-gate {
+      position: fixed;
+      inset: 0;
+      z-index: 10000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: calc(16px + var(--sat)) calc(16px + var(--sar)) calc(16px + var(--sab)) calc(16px + var(--sal));
+      background: radial-gradient(circle at top, #131c2e 0%, #070a10 75%);
+    }
+
+    #mode-gate[hidden] {
+      display: none;
+    }
+
+    .gate-card {
+      width: 100%;
+      max-width: 500px;
+      padding: 22px;
+      border-radius: 16px;
+      background: #0d131f;
+      border: 1px solid #263349;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+    }
+
+    .gate-title {
+      margin: 0 0 6px;
+      font-size: 1.2rem;
+      font-weight: 700;
+    }
+
+    .gate-sub {
+      margin: 0 0 16px;
+      color: #9aa9bd;
+      font-size: 0.9rem;
+    }
+
+    .mode-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    @media (max-width: 520px) {
+      .mode-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .mode-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+      padding: 13px;
+      border-radius: 12px;
+      border: 1px solid #2a3850;
+      background: #121a29;
+      color: #dce5f2;
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .mode-btn[aria-pressed="true"] {
+      border-color: #38bdf8;
+      background: #13253b;
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+    }
+
+    .mode-name {
+      font-weight: 700;
+      font-size: 0.92rem;
+    }
+
+    .mode-desc {
+      font-size: 0.75rem;
+      color: #9aa9bd;
+      line-height: 1.35;
+    }
+
+    .ctrl-toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #243247;
+      background: #101826;
+      margin-bottom: 16px;
+      font-size: 0.85rem;
+      color: #cbd5e1;
+    }
+
+    .ctrl-toggle-row[data-disabled="true"] {
+      opacity: 0.45;
+      pointer-events: none;
+    }
+
+    .ctrl-toggle-label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      margin: 0;
+    }
+
+    .confirm-btn {
+      width: 100%;
+      padding: 12px 16px;
+      border-radius: 10px;
+      border: 0;
+      background: #22c55e;
+      color: #06130b;
+      font-weight: 700;
+      font-size: 0.96rem;
+      cursor: pointer;
+    }
+
+    #stage {
+      position: relative;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background: #000;
+      outline: none;
+      touch-action: none;
+    }
+
+    #stage[data-hidden="true"] {
+      display: none;
+    }
+
+    #screen {
+      display: block;
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      object-fit: contain;
+      pointer-events: none;
+      background: #000;
+    }
+
+    #focus-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    #focus-layer[data-watch-only="true"] {
+      pointer-events: none;
+    }
+
+    #hint {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      z-index: 3;
+      transform: translate(-50%, -50%);
+      padding: 9px 15px;
+      border: 1px solid #ffffff2b;
+      border-radius: 999px;
+      background: #111a29d9;
+      color: #f3f6fb;
+      font-size: 0.85rem;
+      text-align: center;
+      pointer-events: none;
+      white-space: nowrap;
+      transition: opacity .2s ease;
+    }
+
+    #hint[hidden] {
+      display: none;
+    }
+
+    #rotate-banner {
+      position: fixed;
+      left: 50%;
+      bottom: calc(18px + var(--sab));
+      transform: translateX(-50%);
+      z-index: 20;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(234, 179, 8, 0.18);
+      border: 1px solid rgba(250, 204, 21, 0.45);
+      color: #fde047;
+      font-size: 12px;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    #rotate-banner[hidden] {
+      display: none;
+    }
+
+    .top-bar {
+      position: absolute;
+      top: calc(10px + var(--sat));
+      right: calc(12px + var(--sar));
+      z-index: 6;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    #status {
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: #080d16c8;
+      color: #c5d0df;
+      font: 12px/1.4 system-ui, sans-serif;
+      pointer-events: none;
+    }
+
+    #status[data-state="ready"] {
+      color: #7ce0aa;
+    }
+
+    #status[data-state="error"] {
+      color: #ff8f8f;
+    }
+
+    .top-btn {
+      padding: 4px 9px;
+      border-radius: 7px;
+      border: 1px solid #334155;
+      background: #0f172ad9;
+      color: #e2e8f0;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .top-btn[hidden] {
+      display: none;
+    }
+
+    #debug-hud {
+      position: fixed;
+      top: calc(10px + var(--sat));
+      left: calc(10px + var(--sal));
+      z-index: 999;
+      background: rgba(12, 14, 18, 0.85);
+      color: #e4e7ec;
+      border: 1px solid #2d333b;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-family: 'Consolas', monospace;
+      font-size: 11px;
+      line-height: 1.45;
+      min-width: 280px;
+      pointer-events: none;
+    }
+
+    #mobile-pad {
+      position: absolute;
+      inset: 0;
+      z-index: 4;
+      pointer-events: none;
+      touch-action: none;
+    }
+
+    #mobile-pad[hidden] {
+      display: none;
+    }
+
+    .shoulder-group {
+      position: absolute;
+      top: calc(48px + var(--sat));
+      display: flex;
+      gap: 8px;
+      pointer-events: auto;
+    }
+
+    .shoulder-left {
+      left: calc(14px + var(--sal));
+    }
+
+    .shoulder-right {
+      right: calc(14px + var(--sar));
+    }
+
+    .pad-btn {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      background: rgba(15, 23, 42, 0.44);
+      color: rgba(248, 250, 252, 0.92);
+      font-weight: 700;
+      font-size: 0.82rem;
+      touch-action: none;
+    }
+
+    .pad-btn.active {
+      background: rgba(56, 189, 248, 0.45);
+      border-color: #38bdf8;
+      transform: scale(0.96);
+    }
+
+    .shoulder-btn {
+      width: clamp(46px, 10.5vw, 58px);
+      height: clamp(34px, 7.5vh, 42px);
+    }
+
+    /* D-pad (setinhas) */
+    #dpad-cluster {
+      position: absolute;
+      left: calc(16px + var(--sal));
+      bottom: calc(134px + var(--sab));
+      width: clamp(92px, 19vw, 112px);
+      height: clamp(92px, 19vw, 112px);
+      pointer-events: none;
+    }
+
+    .dpad-btn {
+      position: absolute;
+      width: 34%;
+      height: 34%;
+      border-radius: 8px;
+      font-size: 0.85rem;
+    }
+
+    .dpad-up { left: 33%; top: 0; }
+    .dpad-down { left: 33%; bottom: 0; }
+    .dpad-left { left: 0; top: 33%; }
+    .dpad-right { right: 0; top: 33%; }
+
+    /* Botão L3 (correr) ao lado do analógico esquerdo */
+    #l3-btn {
+      position: absolute;
+      left: calc(130px + var(--sal));
+      bottom: calc(20px + var(--sab));
+      width: clamp(42px, 9.5vw, 52px);
+      height: clamp(42px, 9.5vw, 52px);
+      border-radius: 50%;
+      font-size: 0.78rem;
+      border-color: rgba(250, 204, 21, 0.45);
+      color: #fde047;
+    }
+
+    /* Analógico esquerdo (andar) */
+    #stick-left-zone {
+      position: absolute;
+      left: calc(18px + var(--sal));
+      bottom: calc(16px + var(--sab));
+      width: clamp(102px, 22vw, 128px);
+      height: clamp(102px, 22vw, 128px);
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(15, 23, 42, 0.32);
+      pointer-events: auto;
+      touch-action: none;
+    }
+
+    /* Analógico direito (câmera) */
+    #stick-right-zone {
+      position: absolute;
+      right: calc(144px + var(--sar));
+      bottom: calc(16px + var(--sab));
+      width: clamp(112px, 24vw, 140px);
+      height: clamp(112px, 24vw, 140px);
+      border-radius: 50%;
+      border: 1px solid rgba(56, 189, 248, 0.42);
+      background: rgba(15, 23, 42, 0.34);
+      pointer-events: auto;
+      touch-action: none;
+    }
+
+    .stick-knob {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 44%;
+      height: 44%;
+      margin-left: -22%;
+      margin-top: -22%;
+      border-radius: 50%;
+      background: rgba(226, 232, 240, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.52);
+      pointer-events: none;
+      transform: translate(0px, 0px);
+      will-change: transform;
+    }
+
+    /* Botões de face (△ ○ ✕ □) */
+    #face-cluster {
+      position: absolute;
+      right: calc(14px + var(--sar));
+      bottom: calc(16px + var(--sab));
+      width: clamp(118px, 25vw, 144px);
+      height: clamp(118px, 25vw, 144px);
+      pointer-events: none;
+    }
+
+    .face-btn {
+      position: absolute;
+      width: 34%;
+      height: 34%;
+      border-radius: 50%;
+      font-size: 0.92rem;
+    }
+
+    .btn-tri { left: 33%; top: 0; border-color: rgba(74, 222, 128, 0.45); color: #86efac; }
+    .btn-cir { right: 0; top: 33%; border-color: rgba(248, 113, 113, 0.45); color: #fca5a5; }
+    .btn-crs { left: 33%; bottom: 0; border-color: rgba(96, 165, 250, 0.45); color: #93c5fd; }
+    .btn-sqr { left: 0; top: 33%; border-color: rgba(244, 114, 182, 0.45); color: #f9a8d4; }
+
+    @media (max-width: 700px) {
+      #debug-hud {
+        transform: scale(0.76);
+        transform-origin: top left;
+      }
+
+      .top-bar {
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        max-width: 72vw;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div id="mode-gate" role="dialog" aria-modal="true" aria-labelledby="gate-title">
+    <div class="gate-card">
+      <h1 id="gate-title" class="gate-title">Escolha como vai usar</h1>
+      <p class="gate-sub">Assista ao stream ou escolha jogar com controle/PC.</p>
+
+      <div class="mode-grid">
+        <button type="button" class="mode-btn" id="pick-watch" data-mode="watch" aria-pressed="false">
+          <span class="mode-name">📺 Só assistir</span>
+          <span class="mode-desc">Apenas vídeo e áudio, sem controle conectado.</span>
+        </button>
+
+        <button type="button" class="mode-btn" id="pick-kbm" data-mode="kbm" aria-pressed="true">
+          <span class="mode-name">⌨️ Teclado & Mouse</span>
+          <span class="mode-desc">Pointer lock, raw input e atalhos de PC.</span>
+        </button>
+
+        <button type="button" class="mode-btn" id="pick-mobile" data-mode="mobile" aria-pressed="false">
+          <span class="mode-name">📱 Celular</span>
+          <span class="mode-desc">2 analógicos, L3, setinhas, L1/L2/R1/R2 e △ ○ ✕ □.</span>
+        </button>
+      </div>
+
+      <div class="ctrl-toggle-row" id="ctrl-toggle-row">
+        <label class="ctrl-toggle-label" for="connect-ctrl-checkbox">
+          <input type="checkbox" id="connect-ctrl-checkbox" checked>
+          <span>Conectar controle ao iniciar</span>
+        </label>
+        <span style="font-size:0.75rem;color:#94a3b8;">Opcional</span>
+      </div>
+
+      <button type="button" class="confirm-btn" id="confirm-mode">Confirmar e iniciar</button>
+    </div>
+  </div>
+
+  <div id="debug-hud">
+    <div style="font-weight: bold; color: #38bdf8; margin-bottom: 6px; border-bottom: 1px solid #2d333b; padding-bottom: 4px;">
+      ⚡ PIPELINE TELEMETRY (DEBUG)
+    </div>
+    <div style="color: #94a3b8; font-size: 11px; margin-top: 4px;">[HOST C# / GPU]</div>
+    <div>1. Capture Time (WGC): <strong id="m-capture" style="color:#4ade80">-- ms</strong></div>
+    <div>2. Pipe Write (IPC): <strong id="m-pipe">-- ms</strong></div>
+    <div>3. Encode Time (NVENC): <strong id="m-encode">-- ms</strong> <span id="m-fps" style="color:#94a3b8">(-- fps)</span></div>
+    <div style="color: #94a3b8; font-size: 11px; margin-top: 6px;">[REDE WEBRTC]</div>
+    <div>4. Rede RTT (Ida/Volta): <strong id="m-rtt">-- ms</strong></div>
+    <div>5. Jitter (Variação): <strong id="m-jitter">-- ms</strong></div>
+    <div>6. Pacotes Perdidos: <strong id="m-loss">0 (0.0%)</strong></div>
+    <div style="color: #94a3b8; font-size: 11px; margin-top: 6px;">[NAVEGADOR / TELA]</div>
+    <div>7. Decode Time (Browser): <strong id="m-decode">-- ms</strong></div>
+    <div>8a. JitterBuffer Delay: <strong id="m-jb">-- ms</strong></div>
+    <div>8b. Render / Tela Delay: <strong id="m-render-only">-- ms</strong></div>
+    <div style="color: #94a3b8; font-size: 11px; margin-top: 6px;">[CONTROLE / DATACHANNEL]</div>
+    <div>9a. Pong RTT (DC): <strong id="m-pong-rtt">-- ms</strong></div>
+    <div>9b. Input ACK RTT (DC): <strong id="m-input-rtt">-- ms</strong></div>
+    <div>10a. Bridge Exec (C#): <strong id="m-bridge-ms">-- ms</strong></div>
+    <div>10b. DC Handler Total (C#): <strong id="m-ws-ms">-- ms</strong></div>
+    <div style="margin-top: 8px; padding-top: 6px; border-top: 1px solid #2d333b; font-weight: bold;">
+      ⏱️ LATÊNCIA ESTIMADA TOTAL: <strong id="m-total" style="color:#facc15">-- ms</strong>
+    </div>
+  </div>
+
+  <main>
+    <section id="stage" data-hidden="true" tabindex="0" aria-label="Tela do jogo.">
+      <video id="screen" autoplay muted playsinline></video>
+      <div id="focus-layer"></div>
+      <div id="hint">Clique aqui para jogar · Esc solta o mouse</div>
+      <div id="rotate-banner" hidden>↻ Gire o celular para a horizontal para melhor visão</div>
+
+      <div class="top-bar">
+        <button type="button" class="top-btn" id="ctrl-action-btn" hidden>🎮 Conectar controle</button>
+        <button type="button" class="top-btn" id="fullscreen-btn" aria-label="Maximizar tela">⛶ Maximizar</button>
+        <div id="status" data-state="wait">Aguardando confirmação…</div>
+      </div>
+
+      <div id="mobile-pad" hidden>
+        <div class="shoulder-group shoulder-left">
+          <button type="button" class="pad-btn shoulder-btn" data-pad="L2" title="Mirar">L2</button>
+          <button type="button" class="pad-btn shoulder-btn" data-pad="L1" title="Menu de armas">L1</button>
+        </div>
+
+        <div class="shoulder-group shoulder-right">
+          <button type="button" class="pad-btn shoulder-btn" data-pad="R1">R1</button>
+          <button type="button" class="pad-btn shoulder-btn" data-pad="R2" title="Atirar">R2</button>
+        </div>
+
+        <div id="dpad-cluster" aria-label="Direcional (setinhas)">
+          <button type="button" class="pad-btn dpad-btn dpad-up" data-pad="DpadUp" aria-label="Cima">↑</button>
+          <button type="button" class="pad-btn dpad-btn dpad-down" data-pad="DpadDown" aria-label="Baixo">↓</button>
+          <button type="button" class="pad-btn dpad-btn dpad-left" data-pad="DpadLeft" aria-label="Esquerda">←</button>
+          <button type="button" class="pad-btn dpad-btn dpad-right" data-pad="DpadRight" aria-label="Direita">→</button>
+        </div>
+
+        <div id="stick-left-zone" aria-label="Analógico esquerdo (andar)">
+          <div id="stick-left-knob" class="stick-knob"></div>
+        </div>
+
+        <button type="button" id="l3-btn" class="pad-btn" data-pad="L3" title="Correr" aria-label="L3 (Correr)">L3</button>
+
+        <div id="stick-right-zone" aria-label="Analógico direito (câmera)">
+          <div id="stick-right-knob" class="stick-knob"></div>
+        </div>
+
+        <div id="face-cluster">
+          <button type="button" class="pad-btn face-btn btn-tri" data-pad="Triangle" title="Entrar no carro / Interagir (F)" aria-label="Triângulo">△</button>
+          <button type="button" class="pad-btn face-btn btn-cir" data-pad="Circle" title="Agachar (C)" aria-label="Bolinha">○</button>
+          <button type="button" class="pad-btn face-btn btn-crs" data-pad="Cross" title="Pular (Espaço)" aria-label="X">✕</button>
+          <button type="button" class="pad-btn face-btn btn-sqr" data-pad="Square" title="Recarregar (R)" aria-label="Quadrado">□</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const BACKEND_ORIGIN = 'https://trediogold.online';
+    const ICE_SERVERS = [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' }
+    ];
+
+    const modeGate = document.querySelector('#mode-gate');
+    const pickWatchBtn = document.querySelector('#pick-watch');
+    const pickKbmBtn = document.querySelector('#pick-kbm');
+    const pickMobileBtn = document.querySelector('#pick-mobile');
+    const ctrlToggleRow = document.querySelector('#ctrl-toggle-row');
+    const connectCtrlCheckbox = document.querySelector('#connect-ctrl-checkbox');
+    const ctrlActionBtn = document.querySelector('#ctrl-action-btn');
+    const confirmModeBtn = document.querySelector('#confirm-mode');
+    const mobilePad = document.querySelector('#mobile-pad');
+    const stickLeftZone = document.querySelector('#stick-left-zone');
+    const stickLeftKnob = document.querySelector('#stick-left-knob');
+    const stickRightZone = document.querySelector('#stick-right-zone');
+    const stickRightKnob = document.querySelector('#stick-right-knob');
+    const rotateBanner = document.querySelector('#rotate-banner');
+    const fullscreenBtn = document.querySelector('#fullscreen-btn');
+
+    const stage = document.querySelector('#stage');
+    const focusLayer = document.querySelector('#focus-layer');
+    const status = document.querySelector('#status');
+    const video = document.querySelector('#screen');
+    const hint = document.querySelector('#hint');
+
+    // 'watch' | 'kbm' | 'mobile'
+    let selectedMode = ('ontouchstart' in window || navigator.maxTouchPoints > 0) ? 'mobile' : 'kbm';
+    let controlEnabled = true;
+    let sessionConfirmed = false;
+    let mobileHintDismissed = false;
+
+    let inputPeer = null;
+    let inputChannel = null;
+    let inputConnecting = false;
+    let inputReconnectTimer = null;
+    let videoPeer = null;
+    let videoReconnect = null;
+    const heldKeys = new Set();
+    const heldButtons = new Set();
+    const heldPadButtons = new Set();
+    const pending = [];
+
+    let mouseChannel = null;
+    let mousePktCount = 0;
+    let lastClientX = null;
+    let lastClientY = null;
+    let pendingMouseDx = 0;
+    let pendingMouseDy = 0;
+    const MOUSE_PKT_DELTA = 1;
+    const MOUSE_PKT_DELTA_TS = 6;
+    const mouseBuf = new DataView(new ArrayBuffer(13));
+
+    if (new URLSearchParams(location.search).has('nohud')) {
+      document.getElementById('debug-hud').style.display = 'none';
+    }
+
+    if ('playoutDelayHint' in video) {
+      video.playoutDelayHint = 0;
+    }
+
+    video.addEventListener('loadedmetadata', () => {
+      video.play().catch(() => { });
+    });
+    video.addEventListener('canplay', () => {
+      video.play().catch(() => { });
+    });
+
+    function isInputConnected() {
+      return Boolean(
+        inputPeer &&
+        inputPeer.connectionState !== 'closed' &&
+        inputPeer.connectionState !== 'failed' &&
+        inputChannel &&
+        inputChannel.readyState === 'open'
+      );
+    }
+
+    function updateControlButtonLabel() {
+      if (!sessionConfirmed || selectedMode === 'watch') {
+        ctrlActionBtn.hidden = true;
+        return;
+      }
+      ctrlActionBtn.hidden = false;
+      if (isInputConnected() || inputConnecting || inputChannel?.readyState === 'connecting') {
+        ctrlActionBtn.textContent = '🔌 Desconectar controle';
+      } else {
+        ctrlActionBtn.textContent = '🎮 Conectar controle';
+      }
+    }
+
+    function updateOrientationBanner() {
+      if (!sessionConfirmed || selectedMode !== 'mobile') {
+        rotateBanner.hidden = true;
+        return;
+      }
+      const isPortrait = window.innerHeight > window.innerWidth;
+      rotateBanner.hidden = !isPortrait;
+    }
+
+    window.addEventListener('resize', updateOrientationBanner);
+    window.addEventListener('orientationchange', updateOrientationBanner);
+
+    function dismissMobileHint() {
+      if (selectedMode !== 'mobile' || mobileHintDismissed) return;
+      mobileHintDismissed = true;
+      hint.hidden = true;
+    }
+
+    async function toggleFullscreen() {
+      const target = stage;
+      try {
+        if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+          if (target.requestFullscreen) await target.requestFullscreen();
+          else if (target.webkitRequestFullscreen) target.webkitRequestFullscreen();
+        } else {
+          if (document.exitFullscreen) await document.exitFullscreen();
+          else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+        }
+      } catch { }
+    }
+
+    fullscreenBtn.addEventListener('click', async e => {
+      e.stopPropagation();
+      await toggleFullscreen();
+    });
+
+    function applyModeSelection(mode) {
+      if (mode === 'watch' || mode === 'kbm' || mode === 'mobile') {
+        selectedMode = mode;
+      } else {
+        selectedMode = 'kbm';
+      }
+      pickWatchBtn.setAttribute('aria-pressed', String(selectedMode === 'watch'));
+      pickKbmBtn.setAttribute('aria-pressed', String(selectedMode === 'kbm'));
+      pickMobileBtn.setAttribute('aria-pressed', String(selectedMode === 'mobile'));
+
+      const isWatch = selectedMode === 'watch';
+      ctrlToggleRow.dataset.disabled = String(isWatch);
+      if (isWatch) {
+        connectCtrlCheckbox.checked = false;
+      } else if (!connectCtrlCheckbox.dataset.userTouched) {
+        connectCtrlCheckbox.checked = true;
+      }
+    }
+
+    applyModeSelection(selectedMode);
+
+    pickWatchBtn.addEventListener('click', () => applyModeSelection('watch'));
+    pickKbmBtn.addEventListener('click', () => applyModeSelection('kbm'));
+    pickMobileBtn.addEventListener('click', () => applyModeSelection('mobile'));
+    connectCtrlCheckbox.addEventListener('change', () => {
+      connectCtrlCheckbox.dataset.userTouched = '1';
+    });
+
+    ctrlActionBtn.addEventListener('click', async e => {
+      e.stopPropagation();
+      if (!sessionConfirmed || selectedMode === 'watch') return;
+      if (isInputConnected() || inputConnecting || inputChannel?.readyState === 'connecting') {
+        controlEnabled = false;
+        releaseAll();
+        closeInputChannel();
+        setStatus('Assistindo (controle desconectado)', 'ready');
+        updateControlButtonLabel();
+      } else {
+        controlEnabled = true;
+        await connect(true);
+      }
+    });
+
+    confirmModeBtn.addEventListener('click', async () => {
+      sessionConfirmed = true;
+      mobileHintDismissed = false;
+      controlEnabled = selectedMode !== 'watch' && connectCtrlCheckbox.checked;
+      modeGate.hidden = true;
+      stage.dataset.hidden = 'false';
+
+      if (selectedMode === 'watch') {
+        mobilePad.hidden = true;
+        focusLayer.dataset.watchOnly = 'true';
+        hint.hidden = false;
+        hint.textContent = 'Modo assistir · toque na tela para ativar o áudio';
+        hint.style.opacity = '.85';
+        stage.addEventListener('click', () => {
+          video.muted = false;
+          video.play().catch(() => { });
+          hint.hidden = true;
+        }, { once: true });
+      } else if (selectedMode === 'mobile') {
+        mobilePad.hidden = false;
+        focusLayer.dataset.watchOnly = 'false';
+        hint.hidden = false;
+        hint.textContent = controlEnabled
+          ? 'Use os analógicos e botões na tela'
+          : 'Modo assistir com HUD mobile · toque em "Conectar controle" para jogar';
+        hint.style.opacity = '.85';
+        try {
+          if (screen.orientation && screen.orientation.lock) {
+            await screen.orientation.lock('landscape').catch(() => {});
+          }
+        } catch { }
+      } else {
+        mobilePad.hidden = true;
+        focusLayer.dataset.watchOnly = 'false';
+        hint.hidden = false;
+        hint.textContent = controlEnabled
+          ? 'Clique aqui para jogar · Esc solta o mouse'
+          : 'Clique aqui para ativar o áudio · use "Conectar controle" para jogar';
+        hint.style.opacity = '1';
+      }
+
+      updateOrientationBanner();
+      updateControlButtonLabel();
+      setStatus('Iniciando transmissão…', 'wait');
+      await startVideo();
+
+      if (controlEnabled) {
+        await connect(true);
+      } else if (selectedMode === 'watch') {
+        setStatus('Assistindo (somente vídeo/áudio)', 'ready');
+      } else {
+        setStatus('Assistindo (controle não conectado)', 'ready');
+      }
+
+      if (selectedMode === 'kbm') {
+        video.muted = false;
+        try { await video.play(); } catch { }
+      }
+    });
+
+    function applyLowBufferHint(pc) {
+      if (!pc || typeof pc.getReceivers !== 'function') return;
+      for (const receiver of pc.getReceivers()) {
+        try {
+          if ('jitterBufferTarget' in receiver) {
+            receiver.jitterBufferTarget = 0;
+          }
+        } catch { }
+      }
+    }
+
+    function resolveWhepUrl() {
+      const host = location.hostname || 'localhost';
+      if (host === 'localhost' || host === '127.0.0.1') {
+        return `http://${host}:8889/cs2/whep`;
+      }
+      return `${BACKEND_ORIGIN}/cs2/whep`;
+    }
+
+    function resolveApiBaseUrl() {
+      const host = location.hostname || 'localhost';
+      if (host === 'localhost' || host === '127.0.0.1') {
+        return '';
+      }
+      return BACKEND_ORIGIN;
+    }
+
+    const apiBaseUrl = resolveApiBaseUrl();
+
+    function sanitizeSdp(sdp) {
+      return sdp
+        .replace(/\r\n/g, '\n')
+        .split('\n')
+        .filter(line => !line.trim().startsWith('a=max-message-size:'))
+        .join('\n')
+        .trim() + '\n';
+    }
+
+    function decodeChannelData(data) {
+      if (typeof data === 'string') return data;
+      if (data instanceof ArrayBuffer) return new TextDecoder().decode(data);
+      if (ArrayBuffer.isView(data)) return new TextDecoder().decode(data);
+      return String(data);
+    }
+
+    async function verificarEndpointWhep(whepUrl) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
+      try {
+        const res = await fetch(whepUrl, {
+          method: 'OPTIONS',
+          signal: controller.signal
+        });
+        clearTimeout(timer);
+        return { ok: true, status: res.status };
+      } catch (err) {
+        clearTimeout(timer);
+        return { ok: false, error: err };
+      }
+    }
+
+    function setStatus(text, state) {
+      status.textContent = text;
+      status.dataset.state = state;
+    }
+
+    function resetClientAnchor() {
+      lastClientX = null;
+      lastClientY = null;
+      pendingMouseDx = 0;
+      pendingMouseDy = 0;
+    }
+
+    function queueMouseDelta(dx, dy) {
+      const ndx = Number(dx);
+      const ndy = Number(dy);
+      if (!Number.isFinite(ndx) || !Number.isFinite(ndy)) return;
+      pendingMouseDx += ndx;
+      pendingMouseDy += ndy;
+    }
+
+    function sendMouseDeltaDirect(dx, dy) {
+      if (!controlEnabled) return;
+      const ix = Math.max(-32768, Math.min(32767, Math.trunc(dx))) | 0;
+      const iy = Math.max(-32768, Math.min(32767, Math.trunc(dy))) | 0;
+      if (ix === 0 && iy === 0) return;
+
+      const ch = mouseChannel;
+      if (!ch || ch.readyState !== 'open') return;
+      if (ch.bufferedAmount > 32768) return;
+
+      mousePktCount = (mousePktCount + 1) & 0xFFFF;
+      const withTs = (mousePktCount % 8) === 0;
+      mouseBuf.setUint8(0, withTs ? MOUSE_PKT_DELTA_TS : MOUSE_PKT_DELTA);
+      mouseBuf.setInt16(1, ix, true);
+      mouseBuf.setInt16(3, iy, true);
+      if (withTs) mouseBuf.setFloat64(5, performance.now(), true);
+
+      try {
+        ch.send(mouseBuf.buffer.slice(0, withTs ? 13 : 5));
+      } catch { }
+    }
+
+    function flushMouseLoop() {
+      if (pendingMouseDx !== 0 || pendingMouseDy !== 0) {
+        const ix = Math.trunc(pendingMouseDx);
+        const iy = Math.trunc(pendingMouseDy);
+        if (ix !== 0 || iy !== 0) {
+          pendingMouseDx -= ix;
+          pendingMouseDy -= iy;
+          sendMouseDeltaDirect(ix, iy);
+        }
+      }
+      requestAnimationFrame(flushMouseLoop);
+    }
+    requestAnimationFrame(flushMouseLoop);
+
+    function extractMouseDelta(event) {
+      const locked = document.pointerLockElement === focusLayer;
+      const hasMovement =
+        typeof event.movementX === 'number' &&
+        typeof event.movementY === 'number' &&
+        Number.isFinite(event.movementX) &&
+        Number.isFinite(event.movementY);
+
+      if (locked && hasMovement) {
+        lastClientX = null;
+        lastClientY = null;
+        return { dx: event.movementX, dy: event.movementY };
+      }
+
+      if (hasMovement && (event.movementX !== 0 || event.movementY !== 0)) {
+        if (typeof event.clientX === 'number' && typeof event.clientY === 'number') {
+          lastClientX = event.clientX;
+          lastClientY = event.clientY;
+        }
+        return { dx: event.movementX, dy: event.movementY };
+      }
+
+      if (typeof event.clientX === 'number' && typeof event.clientY === 'number') {
+        if (lastClientX === null || lastClientY === null) {
+          lastClientX = event.clientX;
+          lastClientY = event.clientY;
+          return { dx: 0, dy: 0 };
+        }
+        const dx = event.clientX - lastClientX;
+        const dy = event.clientY - lastClientY;
+        lastClientX = event.clientX;
+        lastClientY = event.clientY;
+        return { dx, dy };
+      }
+
+      return { dx: 0, dy: 0 };
+    }
+
+    function sendRaw(message) {
+      if (!controlEnabled || selectedMode === 'watch') return;
+      const payload = { ...message, clientTs: performance.now() };
+      const data = JSON.stringify(payload);
+      if (inputChannel && inputChannel.readyState === 'open') {
+        try {
+          inputChannel.send(data);
+        } catch { }
+      } else if (inputPeer && (inputConnecting || inputChannel?.readyState === 'connecting') && pending.length < 512) {
+        pending.push(data);
+      }
+    }
+
+    function send(message) {
+      if (message.type === 'mousemove') {
+        queueMouseDelta(message.dx, message.dy);
+        return;
+      }
+      sendRaw(message);
+    }
+
+    function setPadButton(buttonName, pressed) {
+      if (!buttonName || !controlEnabled) return;
+      if (pressed) {
+        if (heldPadButtons.has(buttonName)) return;
+        heldPadButtons.add(buttonName);
+        sendRaw({ type: 'gamepad_button', button: buttonName, pressed: true });
+      } else {
+        if (!heldPadButtons.delete(buttonName)) return;
+        sendRaw({ type: 'gamepad_button', button: buttonName, pressed: false });
+      }
+    }
+
+    function closeInputChannel() {
+      clearTimeout(inputReconnectTimer);
+      inputReconnectTimer = null;
+      resetClientAnchor();
+      inputConnecting = false;
+      pending.length = 0;
+      if (mouseChannel) {
+        try { mouseChannel.close(); } catch { }
+        mouseChannel = null;
+      }
+      if (inputChannel) {
+        try { inputChannel.close(); } catch { }
+        inputChannel = null;
+      }
+      if (inputPeer) {
+        try { inputPeer.close(); } catch { }
+        inputPeer = null;
+      }
+      telemetry.attachChannels();
+      updateControlButtonLabel();
+    }
+
+    async function connect(forceEnable = false) {
+      if (!sessionConfirmed || selectedMode === 'watch') return;
+      if (forceEnable) controlEnabled = true;
+      if (!controlEnabled || inputConnecting) return;
+
+      if (
+        inputPeer &&
+        inputPeer.connectionState !== 'closed' &&
+        inputPeer.connectionState !== 'failed' &&
+        inputChannel &&
+        (inputChannel.readyState === 'open' || inputChannel.readyState === 'connecting')
+      ) {
+        if (inputChannel.readyState === 'open') {
+          setStatus('Controle conectado', 'ready');
+        } else {
+          setStatus('Conectando controle…', 'wait');
+        }
+        updateControlButtonLabel();
+        return;
+      }
+
+      closeInputChannel();
+      controlEnabled = true;
+      inputConnecting = true;
+      updateControlButtonLabel();
+      setStatus('Conectando controle…', 'wait');
+
+      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+      inputPeer = pc;
+
+      pc.onconnectionstatechange = () => {
+        if (inputPeer !== pc) return;
+        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+          inputConnecting = false;
+          updateControlButtonLabel();
+          if (!controlEnabled) return;
+          setStatus(`Falha no controle (${pc.connectionState}) · reconectando…`, 'error');
+          clearTimeout(inputReconnectTimer);
+          inputReconnectTimer = window.setTimeout(() => connect(false), 400);
+        }
+      };
+
+      const dc = pc.createDataChannel('input', { ordered: true });
+      const mdc = pc.createDataChannel('mouse', { ordered: false, maxRetransmits: 0 });
+      mdc.binaryType = 'arraybuffer';
+      mousePktCount = 0;
+      inputChannel = dc;
+      mouseChannel = mdc;
+      telemetry.attachChannels(dc, mdc);
+
+      dc.onopen = () => {
+        if (inputChannel !== dc) return;
+        inputConnecting = false;
+        updateControlButtonLabel();
+        while (pending.length) {
+          try { dc.send(pending.shift()); } catch { }
+        }
+        setStatus('Controle conectado', 'ready');
+      };
+
+      dc.onclose = () => {
+        if (inputChannel !== dc) return;
+        inputConnecting = false;
+        updateControlButtonLabel();
+        if (!controlEnabled) return;
+        setStatus('Reconectando controle…', 'wait');
+        clearTimeout(inputReconnectTimer);
+        inputReconnectTimer = window.setTimeout(() => connect(false), 400);
+      };
+
+      try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+
+        if (pc.iceGatheringState !== 'complete') {
+          await new Promise(resolve => {
+            const timeout = setTimeout(resolve, 2500);
+            pc.addEventListener('icegatheringstatechange', () => {
+              if (pc.iceGatheringState === 'complete') {
+                clearTimeout(timeout);
+                resolve();
+              }
+            });
+          });
+        }
+
+        const resp = await fetch(`${apiBaseUrl}/api/webrtc/offer`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sdp: pc.localDescription?.sdp || '' })
+        });
+
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        if (!data?.sdp) throw new Error('Resposta sem SDP answer');
+
+        await pc.setRemoteDescription({
+          type: 'answer',
+          sdp: sanitizeSdp(data.sdp)
+        });
+      } catch (err) {
+        inputConnecting = false;
+        updateControlButtonLabel();
+        if (!controlEnabled) return;
+        console.error('WebRTC DataChannel signaling failed:', err);
+        setStatus('Falha ao conectar controle', 'error');
+        clearTimeout(inputReconnectTimer);
+        inputReconnectTimer = window.setTimeout(() => connect(false), 600);
+      }
+    }
+
+    function releaseAll() {
+      resetClientAnchor();
+      for (const code of heldKeys) {
+        if (inputChannel?.readyState === 'open') {
+          try { inputChannel.send(JSON.stringify({ type: 'keyup', code })); } catch { }
+        }
+      }
+      for (const button of heldButtons) {
+        if (inputChannel?.readyState === 'open') {
+          try { inputChannel.send(JSON.stringify({ type: 'mouseup', button })); } catch { }
+        }
+      }
+      for (const padBtn of heldPadButtons) {
+        if (inputChannel?.readyState === 'open') {
+          try { inputChannel.send(JSON.stringify({ type: 'gamepad_button', button: padBtn, pressed: false })); } catch { }
+        }
+      }
+      heldKeys.clear();
+      heldButtons.clear();
+      heldPadButtons.clear();
+    }
+
+    async function capture() {
+      if (selectedMode !== 'kbm' || !controlEnabled) return false;
+      try {
+        await focusLayer.requestPointerLock({ unadjustedMovement: true });
+        return true;
+      } catch {
+        try {
+          await focusLayer.requestPointerLock();
+          return true;
+        } catch {
+          return false;
+        }
+      }
+    }
+
+    focusLayer.addEventListener('click', async () => {
+      if (!sessionConfirmed || selectedMode !== 'kbm') return;
+      resetClientAnchor();
+      video.muted = false;
+      try { await video.play(); } catch { }
+      if (controlEnabled) {
+        await connect(false);
+        await capture();
+      }
+    });
+
+    document.addEventListener('pointerlockchange', () => {
+      if (selectedMode !== 'kbm') return;
+      const active = document.pointerLockElement === focusLayer;
+      resetClientAnchor();
+      if (active) {
+        hint.hidden = false;
+        hint.textContent = 'Controle ativo · Esc libera o mouse';
+        hint.style.opacity = '.35';
+      } else {
+        hint.hidden = false;
+        hint.textContent = controlEnabled
+          ? 'Clique aqui para jogar · Esc solta o mouse'
+          : 'Clique aqui para ativar o áudio · use "Conectar controle" para jogar';
+        hint.style.opacity = '1';
+      }
+    });
+
+    document.addEventListener('keydown', event => {
+      if (!sessionConfirmed || selectedMode !== 'kbm' || !controlEnabled) return;
+      if (event.repeat) return;
+      if (!inputChannel || inputChannel.readyState !== 'open') return;
+      event.preventDefault();
+      heldKeys.add(event.code);
+      send({ type: 'keydown', code: event.code });
+    }, true);
+
+    document.addEventListener('keyup', event => {
+      if (!sessionConfirmed || selectedMode !== 'kbm' || !controlEnabled) return;
+      if (!heldKeys.has(event.code)) return;
+      event.preventDefault();
+      heldKeys.delete(event.code);
+      send({ type: 'keyup', code: event.code });
+    }, true);
+
+    let rawPointerSeen = false;
+    focusLayer.addEventListener('pointerrawupdate', event => {
+      if (!sessionConfirmed || selectedMode !== 'kbm' || !controlEnabled) return;
+      if (document.pointerLockElement !== focusLayer) return;
+      rawPointerSeen = true;
+      const list = typeof event.getCoalescedEvents === 'function' ? event.getCoalescedEvents() : null;
+      if (list && list.length) {
+        let dx = 0, dy = 0;
+        for (const e of list) {
+          dx += e.movementX || 0;
+          dy += e.movementY || 0;
+        }
+        queueMouseDelta(dx, dy);
+      } else {
+        queueMouseDelta(event.movementX, event.movementY);
+      }
+    });
+
+    focusLayer.addEventListener('mousemove', event => {
+      if (!sessionConfirmed || selectedMode !== 'kbm' || !controlEnabled) return;
+      if (rawPointerSeen && document.pointerLockElement === focusLayer) return;
+      const { dx, dy } = extractMouseDelta(event);
+      queueMouseDelta(dx, dy);
+    });
+
+    focusLayer.addEventListener('mouseleave', () => {
+      resetClientAnchor();
+    });
+
+    focusLayer.addEventListener('mousedown', event => {
+      if (!sessionConfirmed || selectedMode !== 'kbm' || !controlEnabled) return;
+      if (typeof event.clientX === 'number' && typeof event.clientY === 'number') {
+        lastClientX = event.clientX;
+        lastClientY = event.clientY;
+      }
+      event.preventDefault();
+      const button = ['left', 'middle', 'right'][event.button];
+      if (button) { heldButtons.add(button); send({ type: 'mousedown', button }); }
+    });
+
+    document.addEventListener('mouseup', event => {
+      if (!sessionConfirmed || selectedMode !== 'kbm' || !controlEnabled) return;
+      const button = ['left', 'middle', 'right'][event.button];
+      if (button && heldButtons.delete(button)) send({ type: 'mouseup', button });
+    });
+
+    // Botões, L3 e setinhas do controle mobile
+    document.querySelectorAll('#mobile-pad [data-pad]').forEach(btn => {
+      const padName = btn.dataset.pad;
+      let activePointer = null;
+
+      btn.addEventListener('pointerdown', event => {
+        if (!sessionConfirmed || selectedMode !== 'mobile') return;
+        event.preventDefault();
+        event.stopPropagation();
+        dismissMobileHint();
+        video.muted = false;
+        video.play().catch(() => { });
+        if (!controlEnabled) return;
+        activePointer = event.pointerId;
+        try { btn.setPointerCapture(event.pointerId); } catch { }
+        btn.classList.add('active');
+        setPadButton(padName, true);
+      });
+
+      const endPress = event => {
+        if (event.pointerId !== activePointer) return;
+        event.preventDefault();
+        event.stopPropagation();
+        try { if (btn.hasPointerCapture(event.pointerId)) btn.releasePointerCapture(event.pointerId); } catch { }
+        activePointer = null;
+        btn.classList.remove('active');
+        setPadButton(padName, false);
+      };
+
+      btn.addEventListener('pointerup', endPress);
+      btn.addEventListener('pointercancel', endPress);
+      window.addEventListener('pointerup', event => {
+        if (event.pointerId === activePointer) endPress(event);
+      });
+    });
+
+    // Analógicos esquerdo (andar) e direito (câmera)
+    const STICK_DEADZONE = 0.06;
+
+    function shapeStickAxis(val) {
+      if (Math.abs(val) < STICK_DEADZONE) return 0;
+      const sign = Math.sign(val);
+      const norm = (Math.abs(val) - STICK_DEADZONE) / (1 - STICK_DEADZONE);
+      return sign * Math.pow(norm, 1.05);
+    }
+
+    function readStickNorm(zoneEl, clientX, clientY) {
+      const rect = zoneEl.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const radius = Math.max(1, rect.width / 2);
+      let dx = (clientX - cx) / radius;
+      let dy = (clientY - cy) / radius;
+      const mag = Math.hypot(dx, dy);
+      if (mag > 1) {
+        dx /= mag;
+        dy /= mag;
+      }
+      return { dx, dy };
+    }
+
+    function updateKnobVisual(zoneEl, knobEl, nx, ny) {
+      const maxOffset = zoneEl.clientWidth * 0.28;
+      knobEl.style.transform = `translate3d(${(nx * maxOffset).toFixed(1)}px, ${(ny * maxOffset).toFixed(1)}px, 0)`;
+    }
+
+    let leftStickPointerId = null;
+    let leftRawX = 0, leftRawY = 0;
+    let leftOutX = 0, leftOutY = 0;
+
+    let rightStickPointerId = null;
+    let rightRawX = 0, rightRawY = 0;
+    let rightOutX = 0, rightOutY = 0;
+    let lastRightEmitTime = 0;
+
+    function emitLeftStick(force = false) {
+      if (!controlEnabled) return;
+      const sx = Number(shapeStickAxis(leftRawX).toFixed(3));
+      const sy = Number(shapeStickAxis(leftRawY).toFixed(3));
+      if (force || sx !== leftOutX || sy !== leftOutY) {
+        leftOutX = sx;
+        leftOutY = sy;
+        sendRaw({ type: 'gamepad_stick', stick: 'left', x: sx, y: sy });
+      }
+    }
+
+    function emitRightStick(force = false) {
+      if (!controlEnabled) return;
+      const sx = Number(shapeStickAxis(rightRawX).toFixed(3));
+      const sy = Number(shapeStickAxis(rightRawY).toFixed(3));
+      const now = performance.now();
+      const changed = Math.abs(sx - rightOutX) >= 0.003 || Math.abs(sy - rightOutY) >= 0.003;
+      const isZeroNow = sx === 0 && sy === 0 && (rightOutX !== 0 || rightOutY !== 0);
+
+      if (force || isZeroNow || changed || (rightStickPointerId !== null && (now - lastRightEmitTime >= 30))) {
+        rightOutX = sx;
+        rightOutY = sy;
+        lastRightEmitTime = now;
+        sendRaw({ type: 'gamepad_stick', stick: 'right', x: sx, y: sy });
+      }
+    }
+
+    stickLeftZone.addEventListener('pointerdown', event => {
+      if (!sessionConfirmed || selectedMode !== 'mobile') return;
+      event.preventDefault();
+      event.stopPropagation();
+      dismissMobileHint();
+      video.muted = false;
+      video.play().catch(() => { });
+      if (!controlEnabled) return;
+      leftStickPointerId = event.pointerId;
+      try { stickLeftZone.setPointerCapture(event.pointerId); } catch { }
+      const { dx, dy } = readStickNorm(stickLeftZone, event.clientX, event.clientY);
+      leftRawX = dx;
+      leftRawY = dy;
+      updateKnobVisual(stickLeftZone, stickLeftKnob, dx, dy);
+      emitLeftStick(true);
+    });
+
+    stickRightZone.addEventListener('pointerdown', event => {
+      if (!sessionConfirmed || selectedMode !== 'mobile') return;
+      event.preventDefault();
+      event.stopPropagation();
+      dismissMobileHint();
+      video.muted = false;
+      video.play().catch(() => { });
+      if (!controlEnabled) return;
+      rightStickPointerId = event.pointerId;
+      try { stickRightZone.setPointerCapture(event.pointerId); } catch { }
+      const { dx, dy } = readStickNorm(stickRightZone, event.clientX, event.clientY);
+      rightRawX = dx;
+      rightRawY = dy;
+      updateKnobVisual(stickRightZone, stickRightKnob, dx, dy);
+      emitRightStick(true);
+    });
+
+    stickLeftZone.addEventListener('pointermove', event => {
+      if (event.pointerId !== leftStickPointerId) return;
+      const { dx, dy } = readStickNorm(stickLeftZone, event.clientX, event.clientY);
+      leftRawX = dx;
+      leftRawY = dy;
+      updateKnobVisual(stickLeftZone, stickLeftKnob, dx, dy);
+      emitLeftStick(false);
+    }, { passive: true });
+
+    stickRightZone.addEventListener('pointermove', event => {
+      if (event.pointerId !== rightStickPointerId) return;
+      const { dx, dy } = readStickNorm(stickRightZone, event.clientX, event.clientY);
+      rightRawX = dx;
+      rightRawY = dy;
+      updateKnobVisual(stickRightZone, stickRightKnob, dx, dy);
+      emitRightStick(false);
+    }, { passive: true });
+
+    function smoothAnalogLoop() {
+      if (sessionConfirmed && selectedMode === 'mobile' && controlEnabled && rightStickPointerId !== null) {
+        emitRightStick(false);
+      }
+      requestAnimationFrame(smoothAnalogLoop);
+    }
+    requestAnimationFrame(smoothAnalogLoop);
+
+    function resetLeftStick(event) {
+      if (event && event.pointerId !== leftStickPointerId) return;
+      if (leftStickPointerId !== null) {
+        try { if (stickLeftZone.hasPointerCapture(leftStickPointerId)) stickLeftZone.releasePointerCapture(leftStickPointerId); } catch { }
+      }
+      leftStickPointerId = null;
+      leftRawX = 0;
+      leftRawY = 0;
+      leftOutX = 0;
+      leftOutY = 0;
+      updateKnobVisual(stickLeftZone, stickLeftKnob, 0, 0);
+      if (controlEnabled && inputChannel?.readyState === 'open') {
+        try { inputChannel.send(JSON.stringify({ type: 'gamepad_stick', stick: 'left', x: 0, y: 0, clientTs: performance.now() })); } catch { }
+      }
+    }
+
+    function resetRightStick(event) {
+      if (event && event.pointerId !== rightStickPointerId) return;
+      if (rightStickPointerId !== null) {
+        try { if (stickRightZone.hasPointerCapture(rightStickPointerId)) stickRightZone.releasePointerCapture(rightStickPointerId); } catch { }
+      }
+      rightStickPointerId = null;
+      rightRawX = 0;
+      rightRawY = 0;
+      rightOutX = 0;
+      rightOutY = 0;
+      lastRightEmitTime = 0;
+      updateKnobVisual(stickRightZone, stickRightKnob, 0, 0);
+      if (controlEnabled && inputChannel?.readyState === 'open') {
+        try { inputChannel.send(JSON.stringify({ type: 'gamepad_stick', stick: 'right', x: 0, y: 0, clientTs: performance.now() })); } catch { }
+      }
+    }
+
+    stickLeftZone.addEventListener('pointerup', resetLeftStick);
+    stickLeftZone.addEventListener('pointercancel', resetLeftStick);
+    stickRightZone.addEventListener('pointerup', resetRightStick);
+    stickRightZone.addEventListener('pointercancel', resetRightStick);
+
+    window.addEventListener('pointerup', e => {
+      resetLeftStick(e);
+      resetRightStick(e);
+    });
+    window.addEventListener('pointercancel', e => {
+      resetLeftStick(e);
+      resetRightStick(e);
+    });
+
+    window.addEventListener('blur', () => {
+      resetClientAnchor();
+      releaseAll();
+      resetLeftStick(null);
+      resetRightStick(null);
+    });
+
+    async function startVideo() {
+      if (!sessionConfirmed) return;
+      if (videoPeer) {
+        videoPeer.onconnectionstatechange = null;
+        videoPeer.close();
+      }
+
+      const whepUrl = resolveWhepUrl();
+      const probe = await verificarEndpointWhep(whepUrl);
+      if (!probe.ok) {
+        console.error('[WHEP] Falha na verificação do endpoint:', whepUrl, probe.error);
+        setStatus('Túnel WHEP inacessível · veja o console', 'error');
+        clearTimeout(videoReconnect);
+        videoReconnect = setTimeout(startVideo, 2000);
+        return;
+      }
+
+      const peer = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+      videoPeer = peer;
+      telemetry.attachPeer(peer);
+
+      peer.addTransceiver('video', { direction: 'recvonly' });
+      peer.addTransceiver('audio', { direction: 'recvonly' });
+      applyLowBufferHint(peer);
+
+      const stream = new MediaStream();
+      video.muted = true;
+      video.srcObject = stream;
+
+      peer.ontrack = event => {
+        if (event.receiver && 'jitterBufferTarget' in event.receiver) {
+          try { event.receiver.jitterBufferTarget = 0; } catch { }
+        }
+        applyLowBufferHint(peer);
+        const targetStream = (event.streams && event.streams[0]) ? event.streams[0] : stream;
+        if (!event.streams || !event.streams[0]) {
+          if (!stream.getTracks().includes(event.track)) {
+            stream.addTrack(event.track);
+          }
+        }
+        if (video.srcObject !== targetStream) {
+          video.srcObject = targetStream;
+        }
+        video.play().catch(() => { });
+        if (!isInputConnected()) {
+          setStatus(selectedMode === 'watch' ? 'Assistindo (somente vídeo/áudio)' : 'Vídeo conectado', 'ready');
+        }
+      };
+
+      peer.onconnectionstatechange = () => {
+        if (peer.connectionState === 'failed' || peer.connectionState === 'disconnected') {
+          setStatus('Vídeo desconectado', 'error');
+          clearTimeout(videoReconnect);
+          videoReconnect = setTimeout(startVideo, 900);
+        }
+      };
+
+      try {
+        const offer = await peer.createOffer();
+        await peer.setLocalDescription(offer);
+        if (peer.iceGatheringState !== 'complete')
+          await new Promise(resolve => {
+            const timeout = setTimeout(resolve, 5000);
+            peer.addEventListener('icegatheringstatechange', () => {
+              if (peer.iceGatheringState === 'complete') { clearTimeout(timeout); resolve(); }
+            });
+          });
+        const response = await fetch(whepUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/sdp' },
+          body: peer.localDescription.sdp
+        });
+        if (!response.ok) throw new Error(`WHEP ${response.status}`);
+        await peer.setRemoteDescription({ type: 'answer', sdp: await response.text() });
+        applyLowBufferHint(peer);
+      } catch (error) {
+        console.error('WebRTC playback failed:', error);
+        setStatus('Falha no vídeo · confira MediaMTX/Túnel', 'error');
+        peer.close();
+        clearTimeout(videoReconnect);
+        videoReconnect = setTimeout(startVideo, 2000);
+      }
+    }
+
+    window.addEventListener('beforeunload', () => {
+      videoPeer?.close();
+      closeInputChannel();
+    }, { once: true });
+
+    function createLatencyTelemetry({ videoEl, apiBaseUrl = "" }) {
+      let currentPc = null;
+      let currentChannels = [];
+      let pingChannel = null;
+
+      const state = {
+        captureMs: 0, pipeMs: 0, encodeMs: 0,
+        rttMs: 0, jitterMs: 0, packetsLost: 0, packetsReceived: 0,
+        decodeMs: 0, jitterBufferMs: 0, maxJitterBufferMs: 0,
+        renderDelayMs: 0, maxRenderDelayMs: 0,
+        pongRttMs: 0, inputRttMs: 0, bridgeMs: 0, dcMs: 0
+      };
+
+      let prevDecodeTime = 0, prevFramesDecoded = 0;
+      let prevJbDelay = 0, prevJbEmitted = 0;
+
+      const colorize = (val, warn, bad) =>
+        val >= bad ? "#f87171" : val >= warn ? "#facc15" : "#4ade80";
+
+      function handleChannelMessage(ev) {
+        try {
+          const raw = decodeChannelData(ev.data);
+          const msg = JSON.parse(raw);
+          if (!msg.clientTs && typeof msg.ts !== "number") return;
+
+          const refTs = msg.clientTs ?? msg.ts;
+          const rtt = performance.now() - refTs;
+
+          if (msg.type === "pong") {
+            state.pongRttMs = rtt;
+            const el = document.getElementById("m-pong-rtt");
+            if (el) {
+              el.textContent = `${state.pongRttMs.toFixed(1)} ms`;
+              el.style.color = colorize(state.pongRttMs, 35, 80);
+            }
+          }
+
+          if (msg.type === "input_ack") {
+            state.inputRttMs = rtt;
+            state.bridgeMs = Number(msg.bridgeMs ?? 0);
+            state.dcMs = Number(msg.dcMs ?? msg.wsMs ?? 0);
+
+            const rttEl = document.getElementById("m-input-rtt");
+            if (rttEl) {
+              rttEl.textContent = `${state.inputRttMs.toFixed(1)} ms`;
+              rttEl.style.color = colorize(state.inputRttMs, 35, 80);
+            }
+
+            const bridgeEl = document.getElementById("m-bridge-ms");
+            if (bridgeEl) {
+              bridgeEl.textContent = `${state.bridgeMs.toFixed(3)} ms`;
+              bridgeEl.style.color = colorize(state.bridgeMs, 2, 5);
+            }
+
+            const dcEl = document.getElementById("m-ws-ms");
+            if (dcEl) {
+              dcEl.textContent = `${state.dcMs.toFixed(3)} ms`;
+              dcEl.style.color = colorize(state.dcMs, 3, 8);
+            }
+          }
+        } catch { }
+      }
+
+      function attachChannels(...dcs) {
+        for (const c of currentChannels) c.removeEventListener("message", handleChannelMessage);
+        currentChannels = dcs.filter(Boolean);
+        pingChannel = currentChannels[0] ?? null;
+        for (const c of currentChannels) c.addEventListener("message", handleChannelMessage);
+      }
+
+      function attachPeer(pc) {
+        currentPc = pc;
+        prevDecodeTime = 0;
+        prevFramesDecoded = 0;
+        prevJbDelay = 0;
+        prevJbEmitted = 0;
+        state.maxJitterBufferMs = 0;
+        state.maxRenderDelayMs = 0;
+      }
+
+      if (videoEl && "requestVideoFrameCallback" in videoEl) {
+        const onFrame = (now, metadata) => {
+          if (metadata.expectedDisplayTime && metadata.presentationTime) {
+            const diff = Math.max(0, metadata.expectedDisplayTime - metadata.presentationTime);
+            state.renderDelayMs = diff;
+            if (diff > state.maxRenderDelayMs) state.maxRenderDelayMs = diff;
+          }
+          videoEl.requestVideoFrameCallback(onFrame);
+        };
+        videoEl.requestVideoFrameCallback(onFrame);
+      }
+
+      setInterval(async () => {
+        try {
+          const res = await fetch(`${apiBaseUrl}/api/metrics`);
+          if (!res.ok) return;
+          const m = await res.json();
+          state.captureMs = m.captureMs ?? 0;
+          state.pipeMs = m.pipeWriteMs ?? 0;
+          state.encodeMs = m.estEncodeMs ?? 0;
+
+          document.getElementById("m-capture").textContent = `${state.captureMs.toFixed(2)} ms (pico ${m.maxCaptureMs}ms)`;
+          document.getElementById("m-capture").style.color = colorize(state.captureMs, 5, 10);
+
+          document.getElementById("m-pipe").textContent = `${state.pipeMs.toFixed(2)} ms`;
+          document.getElementById("m-encode").textContent = `~${state.encodeMs.toFixed(2)} ms (${m.ffmpegSpeed}x)`;
+          document.getElementById("m-fps").textContent = `(${m.actualFps} fps)`;
+        } catch { }
+      }, 500);
+
+      setInterval(() => {
+        if (pingChannel && pingChannel.readyState === "open") {
+          const now = performance.now();
+          pingChannel.send(JSON.stringify({ type: "ping", ts: now, clientTs: now }));
+        }
+      }, 1000);
+
+      setInterval(async () => {
+        if (!currentPc) return;
+        const stats = await currentPc.getStats();
+        stats.forEach((report) => {
+          if (report.type === "candidate-pair" && report.state === "succeeded" && report.currentRoundTripTime != null) {
+            state.rttMs = report.currentRoundTripTime * 1000;
+          }
+
+          if (report.type === "inbound-rtp" && report.kind === "video") {
+            state.jitterMs = (report.jitter || 0) * 1000;
+            state.packetsLost = report.packetsLost || 0;
+            state.packetsReceived = report.packetsReceived || 0;
+
+            if (report.framesDecoded > prevFramesDecoded) {
+              const dTime = report.totalDecodeTime - prevDecodeTime;
+              const dFrames = report.framesDecoded - prevFramesDecoded;
+              state.decodeMs = (dTime / dFrames) * 1000;
+              prevDecodeTime = report.totalDecodeTime;
+              prevFramesDecoded = report.framesDecoded;
+            }
+
+            if (report.jitterBufferEmittedCount > prevJbEmitted) {
+              const dJb = report.jitterBufferDelay - prevJbDelay;
+              const dEmitted = report.jitterBufferEmittedCount - prevJbEmitted;
+              const jbVal = (dJb / dEmitted) * 1000;
+              state.jitterBufferMs = jbVal;
+              if (jbVal > state.maxJitterBufferMs) state.maxJitterBufferMs = jbVal;
+              prevJbDelay = report.jitterBufferDelay;
+              prevJbEmitted = report.jitterBufferEmittedCount;
+            }
+          }
+        });
+
+        const totalPkts = state.packetsReceived + state.packetsLost;
+        const lossPct = totalPkts > 0 ? ((state.packetsLost / totalPkts) * 100).toFixed(2) : "0.00";
+        const totalBrowserRender = state.jitterBufferMs + state.renderDelayMs;
+        const oneWayNet = state.rttMs / 2;
+        const totalPipeline = state.captureMs + state.pipeMs + state.encodeMs + oneWayNet + state.decodeMs + totalBrowserRender;
+
+        const rttEl = document.getElementById("m-rtt");
+        rttEl.textContent = `${state.rttMs.toFixed(1)} ms (ida ~${oneWayNet.toFixed(1)} ms)`;
+        rttEl.style.color = colorize(state.rttMs, 40, 90);
+
+        const jitEl = document.getElementById("m-jitter");
+        jitEl.textContent = `${state.jitterMs.toFixed(2)} ms`;
+        jitEl.style.color = colorize(state.jitterMs, 10, 25);
+
+        const lossEl = document.getElementById("m-loss");
+        lossEl.textContent = `${state.packetsLost} (${lossPct}%)`;
+        lossEl.style.color = state.packetsLost > 0 ? "#f87171" : "#4ade80";
+
+        document.getElementById("m-decode").textContent = `${state.decodeMs.toFixed(2)} ms`;
+
+        const jbEl = document.getElementById("m-jb");
+        jbEl.textContent = `${state.jitterBufferMs.toFixed(1)} ms (pico ${state.maxJitterBufferMs.toFixed(1)}ms)`;
+        jbEl.style.color = colorize(state.jitterBufferMs, 25, 60);
+
+        const renderEl = document.getElementById("m-render-only");
+        renderEl.textContent = `${state.renderDelayMs.toFixed(1)} ms (pico ${state.maxRenderDelayMs.toFixed(1)}ms)`;
+        renderEl.style.color = colorize(state.renderDelayMs, 20, 50);
+
+        const totEl = document.getElementById("m-total");
+        totEl.textContent = `~${totalPipeline.toFixed(1)} ms`;
+        totEl.style.color = colorize(totalPipeline, 55, 110);
+      }, 500);
+
+      return { attachChannels, attachPeer };
+    }
+
+    const telemetry = createLatencyTelemetry({ videoEl: video, apiBaseUrl });
+
+    setStatus('Escolha o modo e confirme', 'wait');
+  </script>
+</body>
+
+</html>
