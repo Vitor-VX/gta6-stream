@@ -1,0 +1,363 @@
+.playerShell {
+  position: relative;
+  width: 100%;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.viewport {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: calc(100vh - 285px);
+  min-height: 290px;
+  background-color: #05070a;
+  overflow: hidden;
+}
+
+.videoEl {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  background-color: #05070a;
+}
+
+.standbyLayer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 24px;
+}
+
+.standbyImg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.56;
+}
+
+.standbyScrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    rgba(8, 10, 14, 0.94) 10%,
+    rgba(8, 10, 14, 0.52) 55%,
+    rgba(8, 10, 14, 0.35) 100%
+  );
+}
+
+.skeletonLayer {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, #0b0e14 25%, #151b26 48%, #0b0e14 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s infinite linear;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.skeletonCenter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 20px 26px;
+  border-radius: var(--radius-md);
+  background-color: rgba(16, 20, 28, 0.88);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.spinIcon {
+  color: var(--accent-cyan);
+  animation: spin 1s linear infinite;
+}
+
+.standbyContent {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.standbyTitle {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 4px;
+}
+
+.standbySub {
+  font-size: 13px;
+  color: var(--text-secondary);
+  max-width: 560px;
+}
+
+.reconnectBtn {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.reconnectBtn:hover {
+  border-color: var(--accent-cyan);
+  background-color: var(--accent-cyan-dim);
+}
+
+.topOverlay {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  right: 14px;
+  z-index: 4;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.topLeftGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.streamStatusStrip {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 11px;
+  border-radius: var(--radius-sm);
+  background-color: rgba(8, 10, 14, 0.82);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+  color: var(--text-secondary);
+  backdrop-filter: blur(8px);
+}
+
+.authControlTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--accent-green);
+}
+
+.spectatorTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+
+.hudPanel {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background-color: rgba(8, 10, 14, 0.88);
+  border: 1px solid var(--border-subtle);
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  gap: 14px;
+  font-size: 11px;
+  backdrop-filter: blur(8px);
+}
+
+.hudMetric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hudLabel {
+  color: var(--text-muted);
+}
+
+.hudVal {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.interactionToast {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  border-radius: var(--radius-md);
+  background-color: rgba(16, 20, 28, 0.94);
+  border: 1px solid var(--border-strong);
+  font-size: 12px;
+  color: var(--text-primary);
+  max-width: 310px;
+  animation: slideIn var(--transition-base);
+}
+
+.toastTroll {
+  border-color: rgba(239, 68, 68, 0.55);
+}
+
+.toastSound {
+  border-color: rgba(255, 158, 68, 0.55);
+}
+
+.toastSupport {
+  border-color: rgba(16, 185, 129, 0.55);
+}
+
+.touchPadBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  background-color: var(--bg-inset);
+  border-top: 1px solid var(--border-subtle);
+  flex-wrap: wrap;
+}
+
+.touchGroup {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.touchKey {
+  min-width: 38px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  user-select: none;
+  touch-action: none;
+}
+
+.touchKey:active {
+  background-color: var(--accent-cyan-dim);
+  border-color: var(--accent-cyan);
+  color: var(--accent-cyan);
+}
+
+.controlBar {
+  padding: 10px 14px;
+  background-color: var(--bg-surface);
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.barGroup {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.iconBtn {
+  height: 34px;
+  padding: 0 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: border-color var(--transition-fast), color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.iconBtn:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.iconBtnActive {
+  border-color: var(--accent-green);
+  background-color: var(--accent-green-dim);
+  color: var(--accent-green);
+}
+
+.iconBtnCyan {
+  border-color: var(--border-cyan);
+  color: var(--accent-cyan);
+}
+
+.volumeSlider {
+  width: 84px;
+  accent-color: var(--accent-cyan);
+  cursor: pointer;
+}
+
+.inputEcho {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

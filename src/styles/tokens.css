@@ -1,0 +1,44 @@
+:root {
+  /* Fonts */
+  --font-display: 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'Roboto', monospace;
+
+  /* Dark Mode Surfaces (Vice City Graphite / Obsidian — zero purple) */
+  --bg-canvas: #080a0e;
+  --bg-surface: #10141c;
+  --bg-elevated: #171d28;
+  --bg-inset: #0b0e14;
+  --bg-overlay: rgba(8, 10, 14, 0.88);
+
+  /* Borders */
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --border-cyan: rgba(0, 229, 255, 0.4);
+  --border-coral: rgba(255, 107, 74, 0.45);
+  --border-green: rgba(16, 185, 129, 0.45);
+
+  /* Text Hierarchy */
+  --text-primary: #f4f6f9;
+  --text-secondary: #a4adbc;
+  --text-muted: #6c7687;
+
+  /* Vice City Accents (Zero Purple) */
+  --accent-cyan: #00e5ff;
+  --accent-cyan-dim: rgba(0, 229, 255, 0.12);
+  --accent-coral: #ff6b4a;
+  --accent-coral-dim: rgba(255, 107, 74, 0.14);
+  --accent-amber: #ff9e44;
+  --accent-amber-dim: rgba(255, 158, 68, 0.14);
+  --accent-green: #10b981;
+  --accent-green-dim: rgba(16, 185, 129, 0.14);
+  --accent-red: #ef4444;
+  --accent-red-dim: rgba(239, 68, 68, 0.14);
+
+  /* Spacing & Radii */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --transition-fast: 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-base: 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
