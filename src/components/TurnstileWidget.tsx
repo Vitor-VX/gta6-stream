@@ -14,21 +14,13 @@ declare global {
           theme?: 'dark' | 'light';
           callback: (token: string) => void;
           'expired-callback'?: () => void;
-          'error-callback'?: () => void;
+          'error-callback'?: (errorCode?: string | number) => void;
         }
       ) => string;
       reset: (widgetId?: string) => void;
       remove: (widgetId: string) => void;
     };
   }
-}
-
-const DEFAULT_TURNSTILE_SITE_KEY = 'AAAAAAAAAAAAAAAAAAAAAAA';
-
-function resolvePublicSiteKey(): string {
-  const envVal = (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined)?.trim();
-  if (envVal && envVal.length <= 28) return envVal;
-  return DEFAULT_TURNSTILE_SITE_KEY;
 }
 
 interface TurnstileWidgetProps {
@@ -38,7 +30,9 @@ interface TurnstileWidgetProps {
 }
 
 export function TurnstileWidget({ action, onVerify, resetSignal = 0 }: TurnstileWidgetProps) {
-  const [siteKey, setSiteKey] = useState<string>(resolvePublicSiteKey);
+  const [siteKey, setSiteKey] = useState<string>(
+    (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined)?.trim() || ''
+  );
   const [status, setStatus] = useState<'loading' | 'ready' | 'verified' | 'error'>('loading');
   const [secretConfigured, setSecretConfigured] = useState<boolean>(true);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -48,7 +42,6 @@ export function TurnstileWidget({ action, onVerify, resetSignal = 0 }: Turnstile
   const onVerifyRef = useRef(onVerify);
   onVerifyRef.current = onVerify;
 
-  // Reset existing widget instance when submission fails or retries are requested (single-use token lifecycle)
   useEffect(() => {
     if (resetSignal === 0) return;
     onVerifyRef.current(null);
@@ -68,6 +61,11 @@ export function TurnstileWidget({ action, onVerify, resetSignal = 0 }: Turnstile
 
     const mountWidget = (resolvedKey: string) => {
       if (!active || !mountRef.current) return;
+      if (!resolvedKey) {
+        setStatus('error');
+        setErrorText('VITE_TURNSTILE_SITE_KEY não encontrada nas variáveis de ambiente.');
+        return;
+      }
       if (!window.turnstile) {
         pollTimer = window.setTimeout(() => mountWidget(resolvedKey), 150);
         return;
@@ -101,10 +99,17 @@ export function TurnstileWidget({ action, onVerify, resetSignal = 0 }: Turnstile
               window.turnstile.reset(widgetIdRef.current);
             }
           },
-          'error-callback': () => {
+          'error-callback': (errorCode) => {
             if (!active) return;
             setStatus('error');
-            setErrorText('Erro ao carregar desafio Cloudflare Turnstile para este domínio.');
+            const codeSuffix = errorCode ? ` (código ${errorCode})` : '';
+            const hint =
+              String(errorCode) === '110200'
+                ? ` Domínio "${window.location.hostname}" não autorizado neste widget no painel da Cloudflare.`
+                : '';
+            setErrorText(
+              `Erro ao carregar desafio Cloudflare Turnstile${codeSuffix}.${hint}`
+            );
             onVerifyRef.current(null);
           },
         });
@@ -116,7 +121,8 @@ export function TurnstileWidget({ action, onVerify, resetSignal = 0 }: Turnstile
     };
 
     const init = async () => {
-      let resolvedKey = resolvePublicSiteKey();
+      let resolvedKey =
+        (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined)?.trim() || '';
 
       try {
         const res = await apiRequest<{ siteKey: string; secretConfigured: boolean }>(
@@ -127,7 +133,7 @@ export function TurnstileWidget({ action, onVerify, resetSignal = 0 }: Turnstile
         setSiteKey(resolvedKey);
         setSecretConfigured(res.secretConfigured);
       } catch {
-        // Use configured/default public siteKey if metadata request fails
+        // Fallback to VITE_TURNSTILE_SITE_KEY if challenge endpoint fails
       }
 
       mountWidget(resolvedKey);
