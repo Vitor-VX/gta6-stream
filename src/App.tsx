@@ -71,7 +71,6 @@ export default function App() {
     clearSocketError,
     syncAuth,
     sendChatMessage,
-    sendControlInput,
   } = useStreamSocket({
     enabled: gateVerified,
     onControlReset: handleControlReset,
@@ -300,7 +299,6 @@ export default function App() {
             canControl={canControl}
             activeUsername={state?.session.activeUsername ?? null}
             lastInteraction={lastInteraction}
-            sendWsInput={sendControlInput}
           />
 
           <InteractionDeck

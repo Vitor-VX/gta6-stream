@@ -31,7 +31,7 @@ async function bootstrap() {
         }
       },
       methods: ['GET', 'POST', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-Webhook-Signature'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-Control-Token', 'X-Webhook-Signature'],
       credentials: true,
     })
   );

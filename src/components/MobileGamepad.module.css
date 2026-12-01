@@ -1,0 +1,237 @@
+.mobilePad {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.padBtn {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(11, 15, 23, 0.56);
+  backdrop-filter: blur(6px);
+  color: rgba(244, 246, 249, 0.94);
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 12px;
+  touch-action: none;
+  transition: transform 80ms ease, background-color 80ms ease, border-color 80ms ease;
+}
+
+.padBtnActive {
+  background: rgba(0, 229, 255, 0.34);
+  border-color: var(--accent-cyan);
+  transform: scale(0.95);
+}
+
+.shoulderGroup {
+  position: absolute;
+  top: calc(54px + env(safe-area-inset-top, 0px));
+  display: flex;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.shoulderLeft {
+  left: calc(12px + env(safe-area-inset-left, 0px));
+}
+
+.shoulderRight {
+  right: calc(12px + env(safe-area-inset-right, 0px));
+}
+
+.shoulderBtn {
+  width: clamp(46px, 11vw, 60px);
+  height: clamp(32px, 6.5vh, 40px);
+  border-radius: 10px;
+}
+
+.dpadCluster {
+  position: absolute;
+  left: calc(14px + env(safe-area-inset-left, 0px));
+  bottom: calc(126px + env(safe-area-inset-bottom, 0px));
+  width: clamp(88px, 18vw, 108px);
+  height: clamp(88px, 18vw, 108px);
+  pointer-events: none;
+}
+
+.dpadBtn {
+  position: absolute;
+  width: 34%;
+  height: 34%;
+  border-radius: 9px;
+}
+
+.dpadUp {
+  left: 33%;
+  top: 0;
+}
+
+.dpadDown {
+  left: 33%;
+  bottom: 0;
+}
+
+.dpadLeft {
+  left: 0;
+  top: 33%;
+}
+
+.dpadRight {
+  right: 0;
+  top: 33%;
+}
+
+.stickLeftZone {
+  position: absolute;
+  left: calc(14px + env(safe-area-inset-left, 0px));
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  width: clamp(96px, 21vw, 122px);
+  height: clamp(96px, 21vw, 122px);
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  background: rgba(11, 15, 23, 0.42);
+  backdrop-filter: blur(4px);
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.l3Btn {
+  position: absolute;
+  left: calc(120px + env(safe-area-inset-left, 0px));
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  width: clamp(40px, 9vw, 48px);
+  height: clamp(40px, 9vw, 48px);
+  border-radius: 50%;
+  font-size: 11px;
+  border-color: rgba(255, 158, 68, 0.55);
+  color: var(--accent-amber);
+}
+
+.stickRightZone {
+  position: absolute;
+  right: calc(134px + env(safe-area-inset-right, 0px));
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  width: clamp(102px, 22vw, 130px);
+  height: clamp(102px, 22vw, 130px);
+  border-radius: 50%;
+  border: 1.5px solid rgba(0, 229, 255, 0.46);
+  background: rgba(11, 15, 23, 0.44);
+  backdrop-filter: blur(4px);
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.stickKnob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44%;
+  height: 44%;
+  margin-left: -22%;
+  margin-top: -22%;
+  border-radius: 50%;
+  background: rgba(244, 246, 249, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.faceCluster {
+  position: absolute;
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  width: clamp(110px, 23vw, 134px);
+  height: clamp(110px, 23vw, 134px);
+  pointer-events: none;
+}
+
+.faceBtn {
+  position: absolute;
+  width: 34%;
+  height: 34%;
+  border-radius: 50%;
+}
+
+.btnTri {
+  left: 33%;
+  top: 0;
+  border-color: rgba(16, 185, 129, 0.55);
+  color: var(--accent-green);
+}
+
+.btnCir {
+  right: 0;
+  top: 33%;
+  border-color: rgba(255, 107, 74, 0.55);
+  color: var(--accent-coral);
+}
+
+.btnCrs {
+  left: 33%;
+  bottom: 0;
+  border-color: rgba(0, 229, 255, 0.55);
+  color: var(--accent-cyan);
+}
+
+.btnSqr {
+  left: 0;
+  top: 33%;
+  border-color: rgba(255, 158, 68, 0.55);
+  color: var(--accent-amber);
+}
+
+.rotateBanner {
+  position: absolute;
+  left: 50%;
+  bottom: calc(146px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(16, 20, 28, 0.88);
+  border: 1px solid rgba(255, 158, 68, 0.5);
+  color: var(--accent-amber);
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+@media (max-width: 560px) {
+  .dpadCluster {
+    bottom: calc(114px + env(safe-area-inset-bottom, 0px));
+    width: 82px;
+    height: 82px;
+  }
+
+  .stickLeftZone {
+    width: 90px;
+    height: 90px;
+  }
+
+  .l3Btn {
+    left: calc(108px + env(safe-area-inset-left, 0px));
+    width: 38px;
+    height: 38px;
+  }
+
+  .stickRightZone {
+    right: calc(118px + env(safe-area-inset-right, 0px));
+    width: 92px;
+    height: 92px;
+  }
+
+  .faceCluster {
+    width: 100px;
+    height: 100px;
+  }
+}
