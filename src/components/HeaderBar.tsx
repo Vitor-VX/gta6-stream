@@ -1,4 +1,4 @@
-import { Clock, Gamepad2, LogIn, LogOut, Ticket, Users } from 'lucide-react';
+import { Clock, Flame, LogIn, LogOut, Ticket, User, Users } from 'lucide-react';
 import type { PublicUser, ServerStateSnapshot } from '../../shared/types';
 import styles from './HeaderBar.module.css';
 
@@ -8,6 +8,7 @@ interface HeaderBarProps {
   remainingSec: number;
   user: PublicUser | null;
   onOpenAuth: () => void;
+  onOpenAccount: () => void;
   onLogout: () => void;
 }
 
@@ -24,18 +25,22 @@ export function HeaderBar({
   remainingSec,
   user,
   onOpenAuth,
+  onOpenAccount,
   onLogout,
 }: HeaderBarProps) {
   const session = state?.session;
   const isGrace = session?.phase === 'grace';
   const isPlaying = session?.phase === 'playing';
+  const isCritical = isPlaying && remainingSec > 0 && remainingSec <= 15;
 
   return (
     <header className={styles.header}>
       <div className={styles.brandZone}>
         <span className={styles.brandLink}>
-          <Gamepad2 size={20} className={styles.brandIcon} />
-          <span>ViceStream VI</span>
+          <span className={styles.brandMark}>
+            <Flame size={17} />
+          </span>
+          <span>Ludora</span>
         </span>
 
         <div className={styles.liveMeta}>
@@ -43,19 +48,22 @@ export function HeaderBar({
             className={`${styles.liveIndicator} ${!connected ? styles.liveIndicatorOffline : ''}`}
           >
             <span className={styles.dot} />
-            <span>{connected ? 'Ao Vivo' : 'Reconectando'}</span>
+            <span>{connected ? 'AO VIVO' : 'RECONECTANDO'}</span>
           </span>
           <span className={styles.sep} aria-hidden="true">
             ·
           </span>
-          <span className="tabular">
-            <Users size={13} style={{ verticalAlign: 'text-bottom', marginRight: 4 }} />
-            {state?.onlineCount ?? 1} online
+          <span className={`${styles.metaCounter} tabular`}>
+            <Users size={13} />
+            <span>{state?.onlineCount ?? 1}</span>
+            <span className={styles.hideMobile}>online</span>
           </span>
-          <span className={styles.sep} aria-hidden="true">
+          <span className={`${styles.sep} ${styles.hideMobile}`} aria-hidden="true">
             ·
           </span>
-          <span className="tabular">{state?.queueCount ?? 0} na fila</span>
+          <span className={`${styles.metaCounter} ${styles.hideMobile} tabular`}>
+            {state?.queueCount ?? 0} na fila
+          </span>
         </div>
       </div>
 
@@ -71,7 +79,11 @@ export function HeaderBar({
           <div className={styles.sessionItem}>
             <Clock size={14} />
             <span>{isGrace ? 'Carência' : 'Restante'}</span>
-            <span className={`${styles.timerValue} ${isGrace ? styles.timerValueGrace : ''}`}>
+            <span
+              className={`${styles.timerValue} ${isGrace ? styles.timerValueGrace : ''} ${
+                isCritical ? styles.timerValueCritical : ''
+              }`}
+            >
               {formatCountdown(remainingSec)}
             </span>
           </div>
@@ -88,25 +100,33 @@ export function HeaderBar({
       <div className={styles.accountZone}>
         {user ? (
           <>
-            <div className={styles.userSummary}>
+            <button
+              type="button"
+              className={styles.accountBtn}
+              onClick={onOpenAccount}
+              title="Abrir Minha Conta"
+            >
+              <User size={14} className={styles.accountIcon} />
               <span className={styles.usernameText}>{user.username}</span>
-              <span className={styles.sep} aria-hidden="true">
-                ·
+              <span className={`${styles.passBadge} tabular`}>
+                <Ticket size={12} />
+                <span>{user.passes}</span>
               </span>
-              <span className={`${styles.passCount} tabular`}>
-                <Ticket size={13} style={{ verticalAlign: 'text-bottom', marginRight: 4 }} />
-                {user.passes} {user.passes === 1 ? 'passe' : 'passes'}
-              </span>
-            </div>
-            <button type="button" className={styles.ghostBtn} onClick={onLogout}>
+            </button>
+            <button
+              type="button"
+              className={styles.ghostBtn}
+              onClick={onLogout}
+              aria-label="Sair da conta"
+            >
               <LogOut size={14} />
-              <span>Sair</span>
+              <span className={styles.hideMobile}>Sair</span>
             </button>
           </>
         ) : (
           <button type="button" className={styles.primaryBtn} onClick={onOpenAuth}>
             <LogIn size={15} />
-            <span>Entrar / Criar Conta</span>
+            <span>Entrar</span>
           </button>
         )}
       </div>

@@ -312,6 +312,7 @@ export const registerSchema = z.object({
     .min(6, 'A senha precisa ter ao menos 6 caracteres.')
     .max(72, 'A senha excede o tamanho máximo permitido.'),
   turnstileToken: z.string().min(8).max(4096),
+  termsVersion: z.string().trim().min(1).max(24).optional(),
 });
 
 export const loginSchema = z.object({
@@ -323,6 +324,13 @@ export const gateVerifySchema = z.object({
   adultConfirmed: z.literal(true),
   termsAccepted: z.literal(true),
   turnstileToken: z.string().min(8).max(4096),
+  termsVersion: z.string().trim().min(1).max(24).optional(),
+});
+
+export const acceptTermsSchema = z.object({
+  adultConfirmed: z.literal(true),
+  termsAccepted: z.literal(true),
+  termsVersion: z.string().trim().min(1).max(24).optional(),
 });
 
 export const joinQueueSchema = z.object({

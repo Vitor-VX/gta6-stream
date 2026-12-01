@@ -19,6 +19,8 @@ export interface StoredUser {
   passes: number;
   totalPlaySeconds: number;
   totalInteractions: number;
+  termsAcceptedVersion: string | null;
+  termsAcceptedAt: number | null;
   createdAt: number;
 }
 
@@ -117,7 +119,11 @@ class DataStore {
     return this.memUsers.get(userId) || null;
   }
 
-  async createUser(username: string, passwordHash: string): Promise<StoredUser> {
+  async createUser(
+    username: string,
+    passwordHash: string,
+    termsVersion: string | null = null
+  ): Promise<StoredUser> {
     const now = Date.now();
     const user: StoredUser = {
       id: crypto.randomUUID(),
@@ -127,6 +133,8 @@ class DataStore {
       passes: 0,
       totalPlaySeconds: 0,
       totalInteractions: 0,
+      termsAcceptedVersion: termsVersion,
+      termsAcceptedAt: termsVersion ? now : null,
       createdAt: now,
     };
     if (this.db) {
@@ -135,6 +143,28 @@ class DataStore {
     }
     this.memUsers.set(user.id, user);
     return user;
+  }
+
+  async updateUserTerms(userId: string, version: string): Promise<StoredUser | null> {
+    const acceptedAt = Date.now();
+    if (this.db) {
+      const result = await this.col<StoredUser>('users').findOneAndUpdate(
+        { id: userId },
+        {
+          $set: {
+            termsAcceptedVersion: version,
+            termsAcceptedAt: acceptedAt,
+          },
+        },
+        { returnDocument: 'after' }
+      );
+      return result || null;
+    }
+    const existing = this.memUsers.get(userId);
+    if (!existing) return null;
+    existing.termsAcceptedVersion = version;
+    existing.termsAcceptedAt = acceptedAt;
+    return existing;
   }
 
   async updateUserStats(

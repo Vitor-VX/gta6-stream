@@ -15,12 +15,14 @@ import type { PublicUser, ServerStateSnapshot } from '../../shared/types';
 import { formatCountdown } from './HeaderBar';
 import styles from './CommunitySidebar.module.css';
 
-type SidebarTab = 'chat' | 'music' | 'queue' | 'ranking';
+export type SidebarTab = 'chat' | 'music' | 'queue' | 'ranking';
 
 interface CommunitySidebarProps {
   user: PublicUser | null;
   state: ServerStateSnapshot | null;
   remainingSec: number;
+  externalTab?: SidebarTab;
+  onTabChange?: (tab: SidebarTab) => void;
   onRequireAuth: () => void;
   onSendChat: (text: string) => boolean;
   onRequestMusic: (title: string, artist: string, sourceUrl: string) => Promise<void>;
@@ -42,11 +44,20 @@ export function CommunitySidebar({
   user,
   state,
   remainingSec,
+  externalTab,
+  onTabChange,
   onRequireAuth,
   onSendChat,
   onRequestMusic,
 }: CommunitySidebarProps) {
-  const [tab, setTab] = useState<SidebarTab>('chat');
+  const [internalTab, setInternalTab] = useState<SidebarTab>('chat');
+  const tab = externalTab ?? internalTab;
+
+  const setTab = (next: SidebarTab) => {
+    setInternalTab(next);
+    onTabChange?.(next);
+  };
+
   const [chatText, setChatText] = useState('');
   const [musicTitle, setMusicTitle] = useState('');
   const [musicArtist, setMusicArtist] = useState('');
@@ -275,7 +286,10 @@ export function CommunitySidebar({
                     }`}
                   >
                     <div className={styles.rowMain}>
-                      <Disc3 size={16} color={track.status === 'playing' ? '#00e5ff' : '#6c7687'} />
+                      <Disc3
+                        size={16}
+                        color={track.status === 'playing' ? 'var(--accent-green)' : 'var(--text-muted)'}
+                      />
                       <div style={{ minWidth: 0 }}>
                         <div className={styles.rowTitle}>
                           {track.title} — {track.artist}

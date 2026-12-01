@@ -4,7 +4,9 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Camera,
   Circle,
+  Menu,
   RotateCw,
   Square,
   Triangle,
@@ -273,40 +275,87 @@ export function MobileGamepad({
     `${styles.padBtn} ${extra} ${activeButtons.has(padName) ? styles.padBtnActive : ''}`;
 
   return (
-    <div className={styles.mobilePad} aria-label="Controle virtual mobile">
+    <div className={styles.mobilePad} aria-label="Controle virtual estilo DualSense PS5">
       {isPortrait && (
         <div className={styles.rotateBanner}>
-          <RotateCw size={13} />
-          <span>Gire o celular na horizontal e use Tela Cheia para melhor visão</span>
+          <RotateCw size={12} />
+          <span>Gire na horizontal + Tela Cheia para ergonômico DualSense</span>
         </div>
       )}
 
+      {/* Left PS5 Shoulders */}
       <div className={`${styles.shoulderGroup} ${styles.shoulderLeft}`}>
-        <button type="button" className={btnClass('L2', styles.shoulderBtn)} {...bindPadProps('L2')}>
+        <button
+          type="button"
+          className={btnClass('L2', styles.triggerBtn)}
+          aria-label="L2 Gatilho Esquerdo"
+          {...bindPadProps('L2')}
+        >
           L2
         </button>
-        <button type="button" className={btnClass('L1', styles.shoulderBtn)} {...bindPadProps('L1')}>
+        <button
+          type="button"
+          className={btnClass('L1', styles.bumperBtn)}
+          aria-label="L1 Ombro Esquerdo"
+          {...bindPadProps('L1')}
+        >
           L1
         </button>
       </div>
 
+      {/* Right PS5 Shoulders */}
       <div className={`${styles.shoulderGroup} ${styles.shoulderRight}`}>
-        <button type="button" className={btnClass('R1', styles.shoulderBtn)} {...bindPadProps('R1')}>
+        <button
+          type="button"
+          className={btnClass('R1', styles.bumperBtn)}
+          aria-label="R1 Ombro Direito"
+          {...bindPadProps('R1')}
+        >
           R1
         </button>
-        <button type="button" className={btnClass('R2', styles.shoulderBtn)} {...bindPadProps('R2')}>
+        <button
+          type="button"
+          className={btnClass('R2', styles.triggerBtn)}
+          aria-label="R2 Gatilho Direito"
+          {...bindPadProps('R2')}
+        >
           R2
         </button>
       </div>
 
-      <div className={styles.dpadCluster} aria-label="Direcional">
+      {/* Center DualSense Create (Share) & Options */}
+      <div className={styles.centerCluster}>
+        <button
+          type="button"
+          className={btnClass('Share', styles.auxBtn)}
+          aria-label="Botão Create / Share"
+          {...bindPadProps('Share')}
+        >
+          <Camera size={12} />
+        </button>
+        <div className={styles.touchpadHint} aria-hidden="true">
+          <span className={styles.touchpadBar} />
+        </div>
+        <button
+          type="button"
+          className={btnClass('Options', styles.auxBtn)}
+          aria-label="Botão Options / Menu"
+          {...bindPadProps('Options')}
+        >
+          <Menu size={12} />
+        </button>
+      </div>
+
+      {/* Left DualSense D-Pad */}
+      <div className={styles.dpadCluster} aria-label="Direcional DualSense">
+        <div className={styles.dpadCrossBase} aria-hidden="true" />
         <button
           type="button"
           className={btnClass('DpadUp', `${styles.dpadBtn} ${styles.dpadUp}`)}
           aria-label="Cima"
           {...bindPadProps('DpadUp')}
         >
-          <ArrowUp size={14} />
+          <ArrowUp size={13} />
         </button>
         <button
           type="button"
@@ -314,7 +363,7 @@ export function MobileGamepad({
           aria-label="Baixo"
           {...bindPadProps('DpadDown')}
         >
-          <ArrowDown size={14} />
+          <ArrowDown size={13} />
         </button>
         <button
           type="button"
@@ -322,7 +371,7 @@ export function MobileGamepad({
           aria-label="Esquerda"
           {...bindPadProps('DpadLeft')}
         >
-          <ArrowLeft size={14} />
+          <ArrowLeft size={13} />
         </button>
         <button
           type="button"
@@ -330,10 +379,11 @@ export function MobileGamepad({
           aria-label="Direita"
           {...bindPadProps('DpadRight')}
         >
-          <ArrowRight size={14} />
+          <ArrowRight size={13} />
         </button>
       </div>
 
+      {/* Left Analog Stick + L3 */}
       <div
         ref={leftZoneRef}
         className={styles.stickLeftZone}
@@ -365,6 +415,7 @@ export function MobileGamepad({
         onPointerUp={(e) => resetLeftStick(e.pointerId)}
         onPointerCancel={(e) => resetLeftStick(e.pointerId)}
       >
+        <div className={styles.stickRingInner} aria-hidden="true" />
         <div ref={leftKnobRef} className={styles.stickKnob} />
       </div>
 
@@ -377,6 +428,7 @@ export function MobileGamepad({
         L3
       </button>
 
+      {/* Right Analog Stick (Camera) */}
       <div
         ref={rightZoneRef}
         className={styles.stickRightZone}
@@ -408,33 +460,35 @@ export function MobileGamepad({
         onPointerUp={(e) => resetRightStick(e.pointerId)}
         onPointerCancel={(e) => resetRightStick(e.pointerId)}
       >
+        <div className={styles.stickRingInner} aria-hidden="true" />
         <div ref={rightKnobRef} className={styles.stickKnob} />
       </div>
 
-      <div className={styles.faceCluster} aria-label="Botões de ação">
+      {/* PS5 Action Diamond (Triangle, Circle, Cross, Square) */}
+      <div className={styles.faceCluster} aria-label="Botões de ação PlayStation">
         <button
           type="button"
           className={btnClass('Triangle', `${styles.faceBtn} ${styles.btnTri}`)}
           aria-label="Triângulo"
           {...bindPadProps('Triangle')}
         >
-          <Triangle size={14} />
+          <Triangle size={14} strokeWidth={2.4} />
         </button>
         <button
           type="button"
           className={btnClass('Circle', `${styles.faceBtn} ${styles.btnCir}`)}
-          aria-label="Bolinha"
+          aria-label="Círculo"
           {...bindPadProps('Circle')}
         >
-          <Circle size={14} />
+          <Circle size={14} strokeWidth={2.4} />
         </button>
         <button
           type="button"
           className={btnClass('Cross', `${styles.faceBtn} ${styles.btnCrs}`)}
-          aria-label="X"
+          aria-label="Xis"
           {...bindPadProps('Cross')}
         >
-          <X size={15} />
+          <X size={15} strokeWidth={2.5} />
         </button>
         <button
           type="button"
@@ -442,7 +496,7 @@ export function MobileGamepad({
           aria-label="Quadrado"
           {...bindPadProps('Square')}
         >
-          <Square size={13} />
+          <Square size={13} strokeWidth={2.4} />
         </button>
       </div>
     </div>

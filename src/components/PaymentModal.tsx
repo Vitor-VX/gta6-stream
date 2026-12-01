@@ -75,7 +75,7 @@ export function PaymentModal({ kind, onClose, onPaid }: PaymentModalProps) {
       <div className={styles.modal}>
         <div className={styles.modalHeader}>
           <h2 id="pay-modal-title" className={styles.modalTitle}>
-            <CreditCard size={18} color="#10b981" />
+            <CreditCard size={18} color="var(--accent-green)" />
             <span>
               {kind === 'extension_1m'
                 ? 'Estender Tempo (+1 Minuto)'
@@ -109,14 +109,7 @@ export function PaymentModal({ kind, onClose, onPaid }: PaymentModalProps) {
                 <button
                   type="button"
                   onClick={() => void handleCopy()}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    fontSize: 12,
-                    color: 'var(--accent-cyan)',
-                    fontWeight: 600,
-                  }}
+                  className={styles.copyBtn}
                 >
                   <Copy size={13} />
                   <span>{copied ? 'Copiado' : 'Copiar código'}</span>
