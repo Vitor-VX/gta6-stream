@@ -22,9 +22,9 @@
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
-  max-height: calc(100vh - 270px);
-  min-height: 240px;
-  background-color: #050507;
+  max-height: calc(100vh - 230px);
+  min-height: 230px;
+  background-color: #040406;
   overflow: hidden;
   touch-action: none;
 }
@@ -36,6 +36,16 @@
   max-height: none;
   min-height: 0;
   height: 100%;
+}
+
+/* Pure Fullscreen: Hide all overlay bars, telemetry, hints and bottom bar */
+.playerShell:fullscreen .topOverlay,
+.playerShell:-webkit-full-screen .topOverlay,
+.playerShell:fullscreen .controlBar,
+.playerShell:-webkit-full-screen .controlBar,
+.playerShell:fullscreen .centerHint,
+.playerShell:-webkit-full-screen .centerHint {
+  display: none !important;
 }
 
 .videoEl {
@@ -69,7 +79,7 @@
   transform: translate(-50%, -50%);
   padding: 8px 15px;
   border-radius: var(--radius-sm);
-  background-color: rgba(9, 9, 11, 0.88);
+  background-color: rgba(7, 7, 9, 0.9);
   border: 1px solid var(--border-strong);
   color: var(--text-primary);
   font-size: 12px;
@@ -79,6 +89,101 @@
   transition: opacity var(--transition-fast);
 }
 
+/* Pre-Stream Monetag Ad Gate */
+.adGateOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  background: radial-gradient(circle at 50% 30%, rgba(255, 77, 0, 0.14) 0%, rgba(7, 7, 9, 0.96) 72%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.adCard {
+  width: 100%;
+  max-width: 400px;
+  padding: 18px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-orange);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.adBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 4px;
+  background-color: var(--accent-gold-dim);
+  border: 1px solid var(--border-gold);
+  color: var(--accent-gold);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.adTitle {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.adSub {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.adSlotBox {
+  width: 100%;
+  min-height: 76px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-inset);
+  border: 1px dashed var(--border-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: 11px;
+  padding: 8px;
+}
+
+.adEnterBtn {
+  width: 100%;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  background-color: var(--accent-green);
+  color: #03150b;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  transition: background-color var(--transition-fast);
+}
+
+.adEnterBtn:hover:not(:disabled) {
+  background-color: var(--accent-green-hover);
+}
+
+.adEnterBtn:disabled {
+  background-color: var(--bg-elevated);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  cursor: wait;
+}
+
 .standbyLayer {
   position: absolute;
   inset: 0;
@@ -86,7 +191,7 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  padding: 22px;
+  padding: 20px;
 }
 
 .standbyImg {
@@ -95,7 +200,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  opacity: 0.56;
+  opacity: 0.52;
 }
 
 .standbyScrim {
@@ -103,9 +208,9 @@
   inset: 0;
   background: linear-gradient(
     to top,
-    rgba(9, 9, 11, 0.96) 10%,
-    rgba(9, 9, 11, 0.54) 55%,
-    rgba(9, 9, 11, 0.34) 100%
+    rgba(7, 7, 9, 0.96) 14%,
+    rgba(7, 7, 9, 0.56) 58%,
+    rgba(7, 7, 9, 0.35) 100%
   );
 }
 
@@ -113,25 +218,50 @@
   position: absolute;
   inset: 0;
   z-index: 3;
-  background: linear-gradient(110deg, #09090b 25%, #16161b 48%, #09090b 75%);
+  background: linear-gradient(110deg, #070709 25%, #16161c 48%, #070709 75%);
   background-size: 200% 100%;
   animation: shimmer 1.6s infinite linear;
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 14px;
 }
 
 .skeletonCenter {
   display: flex;
   flex-direction: column;
   align-items: center;
+  text-align: center;
   gap: 10px;
-  padding: 18px 24px;
+  padding: 18px 22px;
   border-radius: var(--radius-md);
-  background-color: rgba(17, 17, 20, 0.92);
+  background-color: rgba(15, 15, 19, 0.94);
   border: 1px solid var(--border-subtle);
   color: var(--text-primary);
   font-size: 13px;
+}
+
+.liveViewersChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--accent-green-dim);
+  border: 1px solid var(--border-green);
+  color: var(--accent-green);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.standbyReconnecting {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-gold);
 }
 
 .spinIcon {
@@ -214,46 +344,18 @@
   flex-wrap: wrap;
 }
 
-.streamStatusStrip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 10px;
-  border-radius: var(--radius-sm);
-  background-color: rgba(9, 9, 11, 0.86);
-  border: 1px solid var(--border-subtle);
-  font-size: 11px;
-  color: var(--text-secondary);
-  backdrop-filter: blur(8px);
-}
-
-.authControlTag {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 600;
-  color: var(--accent-green);
-}
-
-.spectatorTag {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-secondary);
-}
-
-/* Real-time FPS & Ping HUD Bar */
+/* Real-time FPS, Ping & Packet Loss HUD Bar */
 .perfStrip {
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  padding: 5px 10px;
+  padding: 5px 11px;
   border-radius: var(--radius-sm);
-  background-color: rgba(9, 9, 11, 0.86);
+  background-color: rgba(7, 7, 9, 0.88);
   border: 1px solid var(--border-subtle);
   backdrop-filter: blur(8px);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .perfItem {
@@ -267,6 +369,10 @@
   width: 1px;
   height: 12px;
   background-color: var(--border-strong);
+}
+
+.packetLossWarn {
+  color: var(--accent-red);
 }
 
 .metricGood {
@@ -288,7 +394,7 @@
 .hudPanel {
   padding: 10px 12px;
   border-radius: var(--radius-sm);
-  background-color: rgba(9, 9, 11, 0.92);
+  background-color: rgba(7, 7, 9, 0.94);
   border: 1px solid var(--border-subtle);
   display: grid;
   grid-template-columns: repeat(4, minmax(110px, auto));
@@ -313,33 +419,6 @@
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
   font-weight: 600;
-}
-
-.interactionToast {
-  pointer-events: auto;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 14px;
-  border-radius: var(--radius-md);
-  background-color: rgba(17, 17, 20, 0.94);
-  border: 1px solid var(--border-strong);
-  font-size: 12px;
-  color: var(--text-primary);
-  max-width: 300px;
-  animation: slideIn var(--transition-base);
-}
-
-.toastTroll {
-  border-color: var(--border-red);
-}
-
-.toastSound {
-  border-color: var(--border-gold);
-}
-
-.toastSupport {
-  border-color: var(--border-green);
 }
 
 .controlBar {
@@ -424,7 +503,7 @@
 .iconBtnDanger {
   border-color: var(--border-red);
   background-color: var(--accent-red-dim);
-  color: #ff94a8;
+  color: #ff9eb2;
 }
 
 .volumeSlider {
@@ -443,8 +522,8 @@
   }
 
   .viewport {
-    min-height: 210px;
-    max-height: 54vh;
+    min-height: 200px;
+    max-height: 52vh;
   }
 
   .hudPanel {
@@ -466,6 +545,15 @@
 
   .standbyLayer {
     padding: 14px;
+  }
+
+  .adCard {
+    padding: 14px;
+    gap: 8px;
+  }
+
+  .adSlotBox {
+    min-height: 54px;
   }
 }
 
@@ -500,16 +588,5 @@
   }
   to {
     transform: rotate(360deg);
-  }
-}
-
-@keyframes slideIn {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
   }
 }

@@ -4,45 +4,45 @@
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'Roboto', monospace;
 
-  /* Ludora High-Contrast Dark Surfaces (Zero purple, zero washed-out blue-gray) */
-  --bg-canvas: #09090b;
-  --bg-surface: #111114;
-  --bg-elevated: #18181d;
-  --bg-inset: #0d0d10;
-  --bg-overlay: rgba(9, 9, 11, 0.88);
+  /* Ludora High-Contrast Deep Dark Surfaces (Zero purple, zero washed-out blue-gray) */
+  --bg-canvas: #070709;
+  --bg-surface: #0f0f13;
+  --bg-elevated: #17171d;
+  --bg-inset: #0a0a0d;
+  --bg-overlay: rgba(5, 5, 8, 0.9);
 
   /* Crisp Borders */
-  --border-subtle: #26262e;
-  --border-strong: #373742;
-  --border-orange: rgba(255, 90, 31, 0.48);
-  --border-gold: rgba(255, 184, 0, 0.45);
-  --border-green: rgba(0, 230, 118, 0.46);
-  --border-red: rgba(255, 46, 84, 0.48);
+  --border-subtle: #272730;
+  --border-strong: #3c3c48;
+  --border-orange: rgba(255, 77, 0, 0.58);
+  --border-gold: rgba(255, 199, 0, 0.56);
+  --border-green: rgba(0, 245, 122, 0.54);
+  --border-red: rgba(255, 30, 77, 0.56);
 
   /* Neutral Text Hierarchy */
-  --text-primary: #f4f4f5;
-  --text-secondary: #a1a1aa;
-  --text-muted: #71717a;
+  --text-primary: #fafafa;
+  --text-secondary: #b4b4c0;
+  --text-muted: #7e7e8c;
 
-  /* Ludora Vivid Accents (Zero Purple) */
-  --accent-orange: #ff5a1f;
-  --accent-orange-hover: #ff7442;
-  --accent-orange-dim: rgba(255, 90, 31, 0.14);
+  /* Ludora Strong Vivid Accents (Zero Purple) */
+  --accent-orange: #ff4d00;
+  --accent-orange-hover: #ff6b2b;
+  --accent-orange-dim: rgba(255, 77, 0, 0.18);
 
-  --accent-gold: #ffb800;
-  --accent-gold-hover: #ffc933;
-  --accent-gold-dim: rgba(255, 184, 0, 0.14);
+  --accent-gold: #ffc700;
+  --accent-gold-hover: #ffd644;
+  --accent-gold-dim: rgba(255, 199, 0, 0.17);
 
-  --accent-green: #00e676;
-  --accent-green-hover: #2ef290;
-  --accent-green-dim: rgba(0, 230, 118, 0.13);
+  --accent-green: #00f57a;
+  --accent-green-hover: #38ff99;
+  --accent-green-dim: rgba(0, 245, 122, 0.16);
 
-  --accent-red: #ff2e54;
-  --accent-red-dim: rgba(255, 46, 84, 0.14);
+  --accent-red: #ff1e4d;
+  --accent-red-dim: rgba(255, 30, 77, 0.18);
 
-  /* Ice sky exclusively for PlayStation Cross / subtle signal contrast */
-  --accent-sky: #38bdf8;
-  --accent-sky-dim: rgba(56, 189, 248, 0.13);
+  /* Vivid Sky-Cyan for Cross / Signal Contrast */
+  --accent-sky: #00d2ff;
+  --accent-sky-dim: rgba(0, 210, 255, 0.16);
 
   /* Radii & Motion */
   --radius-sm: 6px;

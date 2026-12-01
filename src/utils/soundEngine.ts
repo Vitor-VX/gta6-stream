@@ -1,21 +1,60 @@
-import type { InteractionCategory } from '../../shared/types';
-
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
-  private volume = 0.65;
+  private volume = 0.75;
+  private unlocked = false;
 
-  private ensureContext(): AudioContext | null {
-    if (this.muted || typeof window === 'undefined') return null;
+  private getAudioContextClass(): typeof AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    return (
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext ||
+      null
+    );
+  }
+
+  unlock(): void {
+    if (typeof window === 'undefined') return;
+    const AudioCtx = this.getAudioContextClass();
+    if (!AudioCtx) return;
+
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
     }
     if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+      void this.ctx.resume().catch(() => undefined);
     }
-    return this.ctx;
+
+    if (!this.unlocked) {
+      try {
+        const buffer = this.ctx.createBuffer(1, 1, 22050);
+        const source = this.ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(this.ctx.destination);
+        source.start(0);
+        this.unlocked = true;
+      } catch {
+        // ignore unlock errors
+      }
+    }
+  }
+
+  private async ensureReadyContext(): Promise<AudioContext | null> {
+    if (this.muted || typeof window === 'undefined') return null;
+    const AudioCtx = this.getAudioContextClass();
+    if (!AudioCtx) return null;
+
+    if (!this.ctx) {
+      this.ctx = new AudioCtx();
+    }
+    if (this.ctx.state === 'suspended') {
+      try {
+        await this.ctx.resume();
+      } catch {
+        return null;
+      }
+    }
+    return this.ctx.state === 'running' ? this.ctx : null;
   }
 
   setMuted(muted: boolean): void {
@@ -26,104 +65,104 @@ class SoundEngine {
     this.volume = Math.max(0, Math.min(1, vol));
   }
 
-  playInteractionCue(category: InteractionCategory, actionKey: string): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
+  playTurnReadyCue(): void {
+    void this.ensureReadyContext().then((ctx) => {
+      if (!ctx) return;
+      const now = ctx.currentTime + 0.01;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(this.volume * 0.42, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
+      gain.connect(ctx.destination);
 
-    const now = ctx.currentTime;
-    const masterGain = ctx.createGain();
-    masterGain.gain.setValueAtTime(this.volume * 0.35, now);
-    masterGain.connect(ctx.destination);
-
-    if (actionKey === 'sound_lspd_siren') {
-      const osc = ctx.createOscillator();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(660, now);
-      osc.frequency.linearRampToValueAtTime(980, now + 0.25);
-      osc.frequency.linearRampToValueAtTime(660, now + 0.5);
-      osc.frequency.linearRampToValueAtTime(980, now + 0.75);
-      masterGain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
-      osc.connect(masterGain);
-      osc.start(now);
-      osc.stop(now + 0.9);
-      return;
-    }
-
-    if (actionKey === 'sound_classic_scare') {
-      const osc1 = ctx.createOscillator();
-      const osc2 = ctx.createOscillator();
-      osc1.type = 'sawtooth';
-      osc2.type = 'square';
-      osc1.frequency.setValueAtTime(190, now);
-      osc1.frequency.exponentialRampToValueAtTime(1240, now + 0.14);
-      osc2.frequency.setValueAtTime(203, now);
-      osc2.frequency.exponentialRampToValueAtTime(1310, now + 0.14);
-      masterGain.gain.setValueAtTime(this.volume * 0.45, now);
-      masterGain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
-      osc1.connect(masterGain);
-      osc2.connect(masterGain);
-      osc1.start(now);
-      osc2.start(now);
-      osc1.stop(now + 0.55);
-      osc2.stop(now + 0.55);
-      return;
-    }
-
-    if (actionKey === 'sound_vice_horn' || actionKey === 'sound_radio_drop') {
-      const freqs = actionKey === 'sound_vice_horn' ? [220, 277.18, 329.63] : [392, 493.88, 587.33];
-      freqs.forEach((f) => {
+      [587.33, 783.99, 1046.5].forEach((freq, idx) => {
         const osc = ctx.createOscillator();
         osc.type = 'triangle';
-        osc.frequency.setValueAtTime(f, now);
-        osc.connect(masterGain);
-        osc.start(now);
-        osc.stop(now + 0.45);
+        osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+        osc.connect(gain);
+        osc.start(now + idx * 0.11);
+        osc.stop(now + idx * 0.11 + 0.24);
       });
-      masterGain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
-      return;
-    }
-
-    if (category === 'troll') {
-      const osc = ctx.createOscillator();
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(420, now);
-      osc.frequency.exponentialRampToValueAtTime(140, now + 0.28);
-      masterGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
-      osc.connect(masterGain);
-      osc.start(now);
-      osc.stop(now + 0.3);
-      return;
-    }
-
-    // Positive support cue
-    const notes = [523.25, 659.25, 783.99];
-    notes.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.07);
-      osc.connect(masterGain);
-      osc.start(now + idx * 0.07);
-      osc.stop(now + idx * 0.07 + 0.18);
     });
-    masterGain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
   }
 
-  playTurnReadyCue(): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(this.volume * 0.3, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
-    gain.connect(ctx.destination);
+  playJoinQueueCue(): void {
+    void this.ensureReadyContext().then((ctx) => {
+      if (!ctx) return;
+      const now = ctx.currentTime + 0.01;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(this.volume * 0.26, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      gain.connect(ctx.destination);
 
-    [587.33, 880].forEach((freq, idx) => {
       const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.12);
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(523.25, now);
+      osc.frequency.exponentialRampToValueAtTime(783.99, now + 0.14);
       osc.connect(gain);
-      osc.start(now + idx * 0.12);
-      osc.stop(now + idx * 0.12 + 0.24);
+      osc.start(now);
+      osc.stop(now + 0.22);
+    });
+  }
+
+  playPaymentSuccessCue(): void {
+    void this.ensureReadyContext().then((ctx) => {
+      if (!ctx) return;
+      const now = ctx.currentTime + 0.01;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(this.volume * 0.36, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.56);
+      gain.connect(ctx.destination);
+
+      [659.25, 880, 1318.5].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.08);
+        osc.connect(gain);
+        osc.start(now + idx * 0.08);
+        osc.stop(now + idx * 0.08 + 0.2);
+      });
+    });
+  }
+
+  playChatNotifyCue(): void {
+    void this.ensureReadyContext().then((ctx) => {
+      if (!ctx) return;
+      const now = ctx.currentTime + 0.01;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(this.volume * 0.14, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      gain.connect(ctx.destination);
+
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(740, now);
+      osc.connect(gain);
+      osc.start(now);
+      osc.stop(now + 0.13);
+    });
+  }
+
+  playPacketLossCue(): void {
+    void this.ensureReadyContext().then((ctx) => {
+      if (!ctx) return;
+      const now = ctx.currentTime + 0.01;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(this.volume * 0.22, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      gain.connect(ctx.destination);
+
+      const osc = ctx.createOscillator();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(310, now);
+      osc.frequency.linearRampToValueAtTime(220, now + 0.18);
+      osc.connect(gain);
+      osc.start(now);
+      osc.stop(now + 0.26);
     });
   }
 }

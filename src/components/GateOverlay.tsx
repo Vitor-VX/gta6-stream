@@ -6,9 +6,9 @@ import {
   Clock,
   Flame,
   Gamepad2,
+  MessageSquare,
   ShieldAlert,
   Ticket,
-  Zap,
 } from 'lucide-react';
 import { TERMS_VERSION, type PublicUser } from '../../shared/types';
 import {
@@ -17,6 +17,7 @@ import {
   saveTermsAcceptance,
   setGateToken,
 } from '../utils/api';
+import { soundEngine } from '../utils/soundEngine';
 import styles from './GateOverlay.module.css';
 import { TurnstileWidget } from './TurnstileWidget';
 
@@ -50,6 +51,8 @@ export function GateOverlay({ user, onVerified, onUserUpdated }: GateOverlayProp
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    soundEngine.unlock();
+
     if (!adultConfirmed || !termsAccepted) {
       setError('Confirme que possui 18 anos ou mais e aceite os Termos de Serviço.');
       return;
@@ -119,30 +122,31 @@ export function GateOverlay({ user, onVerified, onUserUpdated }: GateOverlayProp
               <h1 className={styles.gateBrand}>Ludora</h1>
             </div>
             <p className={styles.gateLead}>
-              Cloud gaming interativo de GTA VI direto no navegador com fila ao vivo, controle
-              estilo DualSense, FPS/Ping em tempo real e interações da comunidade.
+              Cloud gaming de GTA VI direto no navegador com fila gratuita da comunidade, Passe
+              Prioritário opcional e controle DualSense responsivo.
             </p>
 
             <div className={styles.rulesList}>
               <div className={styles.ruleRow}>
                 <Clock size={16} className={styles.ruleIconGold} />
                 <span>
-                  <strong>Fila Gratuita (até 10 min):</strong> Turno base de 3 minutos na fila livre
-                  com janela de carência de 60 segundos para assumir o controle.
+                  <strong>Fila Gratuita (3m base / até 10m):</strong> Jogue gratuitamente na fila
+                  com janela de 60 segundos para assumir o controle quando chegar sua vez.
                 </span>
               </div>
               <div className={styles.ruleRow}>
                 <Ticket size={16} className={styles.ruleIconOrange} />
                 <span>
-                  <strong>Passe Prioritário &amp; Extensão:</strong> Passe garante prioridade e
-                  sessão de 10 minutos; adicione +1 minuto ativo por R$ 2,00.
+                  <strong>Passe Prioritário (Pix ou Cartão):</strong> Planos opcionais de 20m
+                  (R$ 10), 45m (R$ 25) ou 60m (R$ 50). Se perder a chamada, você mantém o passe
+                  guardado para a próxima vez!
                 </span>
               </div>
               <div className={styles.ruleRow}>
-                <Zap size={16} className={styles.ruleIconGreen} />
+                <MessageSquare size={16} className={styles.ruleIconGreen} />
                 <span>
-                  <strong>Interações ao Vivo:</strong> A comunidade pode trollar, disparar sons/sustos
-                  ou ajudar o jogador em tempo real sem interromper a fila.
+                  <strong>Chat e Ranking ao Vivo:</strong> Converse com outros jogadores, acompanhe
+                  FPS, Ping e suba no ranking da plataforma.
                 </span>
               </div>
             </div>
@@ -156,8 +160,8 @@ export function GateOverlay({ user, onVerified, onUserUpdated }: GateOverlayProp
               <span>Acesso Restrito (+18) e Termos</span>
             </h2>
             <p className={styles.formSubtitle}>
-              Conteúdo adulto interativo. Confirme os termos e conclua a verificação anti-bot para
-              liberar a transmissão ao vivo da Ludora.
+              Conteúdo adulto. Confirme os termos e conclua a verificação anti-bot para liberar a
+              transmissão ao vivo da Ludora.
             </p>
           </div>
 
@@ -175,23 +179,21 @@ export function GateOverlay({ user, onVerified, onUserUpdated }: GateOverlayProp
           <div className={styles.termsBox} aria-label="Termos e Condições de Serviço">
             <p>
               <strong>1. Classificação Indicativa (+18):</strong> A transmissão exibe gameplay com
-              violência ficcional, linguagem adulta e efeitos sonoros repentinos.
+              violência ficcional e linguagem adulta.
             </p>
             <p>
               <strong>2. Fila e Janela de Carência:</strong> Somente o usuário em 1º lugar na fila
-              com JWT de sessão ativo envia comandos de teclado/mouse ou DualSense via WebRTC. Ao
-              subir para 1º lugar, há ~1 minuto de carência para assumir o controle antes da
-              passagem automática de turno.
+              com JWT ativo envia comandos de teclado/mouse ou DualSense via WebRTC. Há ~1 minuto de
+              carência para assumir quando for chamado.
             </p>
             <p>
-              <strong>3. Interações, Sons e Passes:</strong> Comandos de trollagem, sustos/música e
-              apoio são auditados contra abuso. Compras de Passe Prioritário e extensões (+1 min
-              por R$ 2,00) são processadas por webhook validado e não são reembolsáveis após
-              ativação do tempo em partida.
+              <strong>3. Passes Prioritários:</strong> Passes opcionais (20m, 45m ou 60m) colocam
+              você logo após quem está jogando. Caso perca sua chamada ou saia antes de iniciar, seu
+              passe permanece salvo na conta para uso futuro.
             </p>
             <p>
-              <strong>4. Conduta:</strong> Mensagens ofensivas, automação de inputs ou exploração de
-              pacotes resultam em bloqueio imediato da sessão.
+              <strong>4. Conduta e Segurança:</strong> Spam no chat, abuso de fila ou automação de
+              inputs resultam em silenciamento ou banimento pela administração.
             </p>
           </div>
 

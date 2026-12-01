@@ -1,24 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   Eye,
-  Gamepad2,
   Gauge,
   Keyboard,
   Loader2,
   Lock,
   Maximize2,
   Minimize2,
+  Play,
   Plug,
   RefreshCw,
-  ShieldCheck,
   Smartphone,
+  Sparkles,
   Unplug,
   Volume2,
   VolumeX,
   Wifi,
 } from 'lucide-react';
-import type { GameplayInteractionEvent } from '../../shared/types';
+import type { AdSettings } from '../../shared/types';
 import { useWebRTCStream } from '../hooks/useWebRTCStream';
 import { soundEngine } from '../utils/soundEngine';
 import { MobileGamepad } from './MobileGamepad';
@@ -26,24 +27,34 @@ import styles from './StreamPlayer.module.css';
 
 interface StreamPlayerProps {
   gateVerified: boolean;
+  socketConnected: boolean;
+  onlineCount: number;
   canControl: boolean;
+  isOwner: boolean;
   activeUsername: string | null;
-  lastInteraction: GameplayInteractionEvent | null;
-  onMetricsUpdate?: (metrics: { fps: number; pingMs: number }) => void;
+  adSettings?: AdSettings;
+  onMetricsUpdate?: (metrics: { fps: number; pingMs: number; packetLossPct: number }) => void;
 }
 
 type InputMode = 'kbm' | 'mobile';
 
+const ENV_MONETAG_ZONE_ID = (import.meta.env.VITE_MONETAG_ZONE_ID || '').trim();
+const ENV_MONETAG_SCRIPT_URL = (import.meta.env.VITE_MONETAG_SCRIPT_URL || '').trim();
+
 export function StreamPlayer({
   gateVerified,
+  socketConnected,
+  onlineCount,
   canControl,
+  isOwner,
   activeUsername,
-  lastInteraction,
+  adSettings,
   onMetricsUpdate,
 }: StreamPlayerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const focusLayerRef = useRef<HTMLDivElement | null>(null);
+  const monetagBoxRef = useRef<HTMLDivElement | null>(null);
 
   const [inputMode, setInputMode] = useState<InputMode>(() => {
     if (typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0)) {
@@ -55,12 +66,93 @@ export function StreamPlayer({
   const [muted, setMuted] = useState(false);
   const [volume, setVolume] = useState(75);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isPortrait, setIsPortrait] = useState(
+    () => typeof window !== 'undefined' && window.innerHeight > window.innerWidth
+  );
   const [showHud, setShowHud] = useState(false);
   const [pointerLocked, setPointerLocked] = useState(false);
   const [mobileHintDismissed, setMobileHintDismissed] = useState(false);
 
+  // Pre-stream Monetag ad gate state
+  const shouldShowPreAd = Boolean(
+    gateVerified && !isOwner && (adSettings?.enabled ?? true) && (adSettings?.durationSec ?? 5) > 0
+  );
+  const [adCompleted, setAdCompleted] = useState<boolean>(() => !shouldShowPreAd);
+  const [adRemainingSec, setAdRemainingSec] = useState<number>(() => adSettings?.durationSec ?? 5);
+
   const lastClientPosRef = useRef<{ x: number | null; y: number | null }>({ x: null, y: null });
   const rawPointerSeenRef = useRef(false);
+  const lastLossCueAtRef = useRef(0);
+
+  // Track viewport orientation for ergonomic Mobile DualSense dock placement
+  useEffect(() => {
+    const onResize = () => {
+      setIsPortrait(window.innerHeight > window.innerWidth);
+    };
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+    };
+  }, []);
+
+  // Pre-stream Monetag countdown + optional script tag injection (strict HTTPS only)
+  useEffect(() => {
+    if (!gateVerified) return;
+    if (isOwner || adSettings?.enabled === false || (adSettings?.durationSec ?? 5) <= 0) {
+      setAdCompleted(true);
+      setAdRemainingSec(0);
+      return;
+    }
+
+    if (adCompleted) return;
+    setAdRemainingSec(adSettings?.durationSec ?? 5);
+
+    const timer = window.setInterval(() => {
+      setAdRemainingSec((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(timer);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [gateVerified, isOwner, adSettings?.enabled, adSettings?.durationSec, adCompleted]);
+
+  useEffect(() => {
+    if (!gateVerified || adCompleted || isOwner) return;
+    const zoneId = (adSettings?.monetagZoneId || ENV_MONETAG_ZONE_ID).trim();
+    const container = monetagBoxRef.current;
+    if (!container) return;
+
+    let scriptEl: HTMLScriptElement | null = null;
+    if (ENV_MONETAG_SCRIPT_URL && ENV_MONETAG_SCRIPT_URL.startsWith('https://')) {
+      scriptEl = document.createElement('script');
+      scriptEl.src = ENV_MONETAG_SCRIPT_URL;
+      scriptEl.async = true;
+      scriptEl.setAttribute('data-cfasync', 'false');
+      if (zoneId && /^\d+$/.test(zoneId)) {
+        scriptEl.setAttribute('data-zone', zoneId);
+      }
+      container.appendChild(scriptEl);
+    } else if (zoneId && /^\d+$/.test(zoneId)) {
+      scriptEl = document.createElement('script');
+      scriptEl.src = 'https://alwingulla.com/88/tag.min.js';
+      scriptEl.async = true;
+      scriptEl.setAttribute('data-zone', zoneId);
+      scriptEl.setAttribute('data-cfasync', 'false');
+      container.appendChild(scriptEl);
+    }
+
+    return () => {
+      if (scriptEl && scriptEl.parentNode) {
+        scriptEl.parentNode.removeChild(scriptEl);
+      }
+    };
+  }, [gateVerified, adCompleted, isOwner, adSettings?.monetagZoneId]);
 
   const {
     videoPhase,
@@ -77,7 +169,7 @@ export function StreamPlayer({
     sendStick,
     releaseAll,
   } = useWebRTCStream({
-    enabled: gateVerified,
+    enabled: gateVerified && adCompleted,
     canControl,
     controlEnabled,
     videoRef,
@@ -85,12 +177,23 @@ export function StreamPlayer({
 
   const liveFps = Math.round(telemetry.actualFps || 0);
   const livePingMs = Math.round(telemetry.inputRttMs || telemetry.pongRttMs || telemetry.rttMs || 0);
+  const lossPctNum = telemetry.packetLossPct || 0;
+  const hasPacketLossAlert = lossPctNum >= 1.5;
 
   useEffect(() => {
-    onMetricsUpdate?.({ fps: liveFps, pingMs: livePingMs });
-  }, [liveFps, livePingMs, onMetricsUpdate]);
+    onMetricsUpdate?.({ fps: liveFps, pingMs: livePingMs, packetLossPct: lossPctNum });
+  }, [liveFps, livePingMs, lossPctNum, onMetricsUpdate]);
 
-  // Reset pointer lock & anchors whenever player loses active control
+  useEffect(() => {
+    if (lossPctNum >= 4.0) {
+      const now = Date.now();
+      if (now - lastLossCueAtRef.current > 15000) {
+        lastLossCueAtRef.current = now;
+        soundEngine.playPacketLossCue();
+      }
+    }
+  }, [lossPctNum]);
+
   useEffect(() => {
     if (!canControl || !controlEnabled) {
       lastClientPosRef.current = { x: null, y: null };
@@ -115,7 +218,6 @@ export function StreamPlayer({
     lastClientPosRef.current = { x: null, y: null };
   }, []);
 
-  // Fullscreen & Pointer Lock listeners
   useEffect(() => {
     const handleFsChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
@@ -261,6 +363,7 @@ export function StreamPlayer({
   };
 
   const handleFocusLayerClick = async () => {
+    soundEngine.unlock();
     resetClientAnchor();
     if (videoRef.current) {
       setMuted(false);
@@ -273,6 +376,7 @@ export function StreamPlayer({
   };
 
   const toggleFullscreen = async () => {
+    soundEngine.unlock();
     const target = containerRef.current;
     if (!target) return;
     try {
@@ -292,6 +396,7 @@ export function StreamPlayer({
   };
 
   const handleToggleControlConnection = async () => {
+    soundEngine.unlock();
     if (!canControl) return;
     if (controlEnabled) {
       setControlEnabled(false);
@@ -303,15 +408,9 @@ export function StreamPlayer({
     }
   };
 
-  const toastClass =
-    lastInteraction?.category === 'troll'
-      ? styles.toastTroll
-      : lastInteraction?.category === 'scare_sound'
-        ? styles.toastSound
-        : styles.toastSupport;
-
   const totalPkts = telemetry.packetsReceived + telemetry.packetsLost;
-  const lossPct = totalPkts > 0 ? ((telemetry.packetsLost / totalPkts) * 100).toFixed(2) : '0.00';
+  const cumulativeLossPct =
+    totalPkts > 0 ? ((telemetry.packetsLost / totalPkts) * 100).toFixed(2) : '0.00';
 
   const fpsColorClass =
     liveFps <= 0
@@ -332,9 +431,14 @@ export function StreamPlayer({
           : styles.metricBad;
 
   const showCenterHint =
+    adCompleted &&
     canControl &&
     controlEnabled &&
     ((inputMode === 'kbm' && !pointerLocked) || (inputMode === 'mobile' && !mobileHintDismissed));
+
+  const dockDualSenseBelow = Boolean(
+    canControl && controlEnabled && inputMode === 'mobile' && isPortrait && !isFullscreen
+  );
 
   return (
     <section className={styles.playerShell} ref={containerRef} aria-label="Transmissão GTA VI">
@@ -375,21 +479,65 @@ export function StreamPlayer({
         {showCenterHint && (
           <div className={styles.centerHint}>
             {inputMode === 'mobile'
-              ? 'Use os analógicos e botões DualSense na tela'
+              ? 'Use os controles DualSense para jogar'
               : 'Clique na tela para jogar · Esc solta o mouse'}
           </div>
         )}
 
-        {videoPhase === 'connecting' && (
-          <div className={styles.skeletonLayer}>
-            <div className={styles.skeletonCenter}>
-              <Loader2 size={24} className={styles.spinIcon} />
-              <span>Conectando ao túnel WebRTC / WHEP...</span>
+        {/* Pre-Stream Monetag Ad Gate */}
+        {!adCompleted && (
+          <div className={styles.adGateOverlay}>
+            <div className={styles.adCard}>
+              <div className={styles.adBadge}>
+                <Sparkles size={13} />
+                <span>Patrocínio · Monetag</span>
+              </div>
+              <h3 className={styles.adTitle}>Liberando sua conexão na Ludora</h3>
+              <p className={styles.adSub}>
+                Anúncio rápido para manter a fila gratuita da comunidade ativa 24h por dia.
+              </p>
+              <div ref={monetagBoxRef} className={styles.adSlotBox}>
+                <span>Espaço de Anúncio Monetag</span>
+              </div>
+              <button
+                type="button"
+                className={styles.adEnterBtn}
+                disabled={adRemainingSec > 0}
+                onClick={() => {
+                  soundEngine.unlock();
+                  setAdCompleted(true);
+                }}
+              >
+                <Play size={15} />
+                <span>
+                  {adRemainingSec > 0
+                    ? `Liberando transmissão em ${adRemainingSec}s...`
+                    : 'Entrar na Transmissão'}
+                </span>
+              </button>
             </div>
           </div>
         )}
 
-        {(videoPhase === 'standby' || videoPhase === 'idle') && (
+        {/* Connecting / Reconnecting Loader */}
+        {adCompleted && (videoPhase === 'connecting' || !socketConnected) && videoPhase !== 'standby' && (
+          <div className={styles.skeletonLayer}>
+            <div className={styles.skeletonCenter}>
+              <Loader2 size={24} className={styles.spinIcon} />
+              <span>
+                {!socketConnected
+                  ? 'Procurando conexão com o servidor... Reconectando automaticamente'
+                  : 'Conectando ao sinal de vídeo WebRTC...'}
+              </span>
+              <span className={styles.liveViewersChip}>
+                <Eye size={13} color="var(--accent-green)" />
+                <span>{onlineCount} assistindo agora</span>
+              </span>
+            </div>
+          </div>
+        )}
+
+        {adCompleted && (videoPhase === 'standby' || videoPhase === 'idle') && (
           <div className={styles.standbyLayer}>
             <img
               src="/src/assets/images/vice_stream_backdrop_1796146225730.jpg"
@@ -400,30 +548,44 @@ export function StreamPlayer({
             <div className={styles.standbyScrim} />
             <div className={styles.standbyContent}>
               <div>
+                <div className={styles.standbyReconnecting}>
+                  <Loader2 size={14} className={styles.spinIcon} />
+                  <span>Reconectando automaticamente...</span>
+                  <span style={{ color: 'var(--text-muted)' }}>·</span>
+                  <Eye size={13} color="var(--accent-green)" />
+                  <span style={{ color: 'var(--accent-green)' }}>{onlineCount} assistindo</span>
+                </div>
                 <h2 className={styles.standbyTitle}>
                   {activeUsername
                     ? `Sessão ativa: ${activeUsername}`
-                    : 'Ludora · Canal WebRTC pronto'}
+                    : 'Ludora · Procurando sinal da transmissão'}
                 </h2>
                 <p className={styles.standbySub}>{statusDetail}</p>
               </div>
               <button
                 type="button"
                 className={styles.reconnectBtn}
-                onClick={() => void reconnectVideo()}
+                onClick={() => {
+                  soundEngine.unlock();
+                  void reconnectVideo();
+                }}
               >
                 <RefreshCw size={14} />
-                <span>Reconectar WHEP</span>
+                <span>Tentar Agora</span>
               </button>
             </div>
           </div>
         )}
 
-        {canControl && controlEnabled && inputMode === 'mobile' && (
+        {/* Landscape / Fullscreen DualSense Overlay */}
+        {adCompleted && canControl && controlEnabled && inputMode === 'mobile' && !dockDualSenseBelow && (
           <MobileGamepad
+            dockBelow={false}
+            isFullscreen={isFullscreen}
             onPadButton={setPadButton}
             onStick={sendStick}
             onFirstTouch={() => {
+              soundEngine.unlock();
               setMobileHintDismissed(true);
               if (videoRef.current) {
                 setMuted(false);
@@ -434,118 +596,124 @@ export function StreamPlayer({
           />
         )}
 
-        <div className={styles.topOverlay}>
-          <div className={styles.topLeftGroup}>
-            <div className={styles.hudTopRow}>
-              <div className={styles.streamStatusStrip}>
-                {canControl ? (
-                  <span className={styles.authControlTag}>
-                    <ShieldCheck size={14} />
-                    <span>
-                      1º Lugar ·{' '}
-                      {inputPhase === 'connected'
-                        ? 'Controle ativo'
-                        : inputPhase === 'connecting'
-                          ? 'Conectando DC...'
-                          : inputPhase === 'error'
-                            ? 'Reconectando DC'
-                            : 'Pausado'}
+        {/* Minimalist HUD: ONLY FPS, Ping and Packet Loss alert (hidden automatically in fullscreen) */}
+        {adCompleted && (
+          <div className={styles.topOverlay}>
+            <div className={styles.topLeftGroup}>
+              <div className={styles.hudTopRow}>
+                <div className={styles.perfStrip} aria-label="Indicadores de FPS, Ping e Perda de Pacotes">
+                  <span className={`${styles.perfItem} ${fpsColorClass} tabular`}>
+                    <Gauge size={13} />
+                    <span>{liveFps > 0 ? `${liveFps} FPS` : '-- FPS'}</span>
+                  </span>
+                  <span className={styles.perfDivider} aria-hidden="true" />
+                  <span className={`${styles.perfItem} ${pingColorClass} tabular`}>
+                    <Wifi size={13} />
+                    <span>{livePingMs > 0 ? `${livePingMs} ms` : '-- ms'}</span>
+                  </span>
+                  {hasPacketLossAlert && (
+                    <>
+                      <span className={styles.perfDivider} aria-hidden="true" />
+                      <span
+                        className={`${styles.perfItem} ${styles.packetLossWarn} tabular`}
+                        title="Sua internet está sofrendo perda de pacotes"
+                      >
+                        <AlertTriangle size={13} />
+                        <span>Perda {lossPctNum.toFixed(1)}%</span>
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {showHud && (
+                <div className={styles.hudPanel}>
+                  <div className={styles.hudMetric}>
+                    <span className={styles.hudLabel}>Capture WGC</span>
+                    <span className={styles.hudVal}>
+                      {telemetry.captureMs.toFixed(2)} ms (pico {telemetry.maxCaptureMs}ms)
                     </span>
-                  </span>
-                ) : (
-                  <span className={styles.spectatorTag}>
-                    <Eye size={14} />
-                    <span>Espectador</span>
-                  </span>
-                )}
-              </div>
-
-              {/* Prominent Real-Time FPS & Ping Indicators */}
-              <div className={styles.perfStrip} aria-label="Indicadores de FPS e Ping">
-                <span className={`${styles.perfItem} ${fpsColorClass} tabular`}>
-                  <Gauge size={13} />
-                  <span>{liveFps > 0 ? `${liveFps} FPS` : '-- FPS'}</span>
-                </span>
-                <span className={styles.perfDivider} aria-hidden="true" />
-                <span className={`${styles.perfItem} ${pingColorClass} tabular`}>
-                  <Wifi size={13} />
-                  <span>{livePingMs > 0 ? `${livePingMs} ms` : '-- ms'}</span>
-                </span>
-              </div>
+                  </div>
+                  <div className={styles.hudMetric}>
+                    <span className={styles.hudLabel}>Pipe / Encode</span>
+                    <span className={styles.hudVal}>
+                      {telemetry.pipeMs.toFixed(1)} / ~{telemetry.encodeMs.toFixed(1)} ms ({telemetry.actualFps} fps)
+                    </span>
+                  </div>
+                  <div className={styles.hudMetric}>
+                    <span className={styles.hudLabel}>Rede RTT / Jitter</span>
+                    <span className={styles.hudVal}>
+                      {telemetry.rttMs.toFixed(1)} ms · {telemetry.jitterMs.toFixed(2)} ms
+                    </span>
+                  </div>
+                  <div className={styles.hudMetric}>
+                    <span className={styles.hudLabel}>Perda / Decode</span>
+                    <span
+                      className={styles.hudVal}
+                      style={{ color: hasPacketLossAlert ? 'var(--accent-red)' : undefined }}
+                    >
+                      {telemetry.packetsLost} ({cumulativeLossPct}%) · {telemetry.decodeMs.toFixed(2)} ms
+                    </span>
+                  </div>
+                  <div className={styles.hudMetric}>
+                    <span className={styles.hudLabel}>JitterBuffer</span>
+                    <span className={styles.hudVal}>
+                      {telemetry.jitterBufferMs.toFixed(1)} ms (pico {telemetry.maxJitterBufferMs.toFixed(1)}ms)
+                    </span>
+                  </div>
+                  <div className={styles.hudMetric}>
+                    <span className={styles.hudLabel}>Render Delay</span>
+                    <span className={styles.hudVal}>
+                      {telemetry.renderDelayMs.toFixed(1)} ms (pico {telemetry.maxRenderDelayMs.toFixed(1)}ms)
+                    </span>
+                  </div>
+                  <div className={styles.hudMetric}>
+                    <span className={styles.hudLabel}>Pong / Input ACK</span>
+                    <span className={styles.hudVal}>
+                      {telemetry.pongRttMs.toFixed(1)} / {telemetry.inputRttMs.toFixed(1)} ms
+                    </span>
+                  </div>
+                  <div className={styles.hudMetric}>
+                    <span className={styles.hudLabel}>Latência Total</span>
+                    <span className={styles.hudVal} style={{ color: 'var(--accent-gold)' }}>
+                      ~{telemetry.totalPipelineMs.toFixed(1)} ms
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
-
-            {showHud && (
-              <div className={styles.hudPanel}>
-                <div className={styles.hudMetric}>
-                  <span className={styles.hudLabel}>Capture WGC</span>
-                  <span className={styles.hudVal}>
-                    {telemetry.captureMs.toFixed(2)} ms (pico {telemetry.maxCaptureMs}ms)
-                  </span>
-                </div>
-                <div className={styles.hudMetric}>
-                  <span className={styles.hudLabel}>Pipe / Encode</span>
-                  <span className={styles.hudVal}>
-                    {telemetry.pipeMs.toFixed(1)} / ~{telemetry.encodeMs.toFixed(1)} ms ({telemetry.actualFps} fps)
-                  </span>
-                </div>
-                <div className={styles.hudMetric}>
-                  <span className={styles.hudLabel}>Rede RTT / Jitter</span>
-                  <span className={styles.hudVal}>
-                    {telemetry.rttMs.toFixed(1)} ms · {telemetry.jitterMs.toFixed(2)} ms
-                  </span>
-                </div>
-                <div className={styles.hudMetric}>
-                  <span className={styles.hudLabel}>Perda / Decode</span>
-                  <span className={styles.hudVal}>
-                    {telemetry.packetsLost} ({lossPct}%) · {telemetry.decodeMs.toFixed(2)} ms
-                  </span>
-                </div>
-                <div className={styles.hudMetric}>
-                  <span className={styles.hudLabel}>JitterBuffer</span>
-                  <span className={styles.hudVal}>
-                    {telemetry.jitterBufferMs.toFixed(1)} ms (pico {telemetry.maxJitterBufferMs.toFixed(1)}ms)
-                  </span>
-                </div>
-                <div className={styles.hudMetric}>
-                  <span className={styles.hudLabel}>Render Delay</span>
-                  <span className={styles.hudVal}>
-                    {telemetry.renderDelayMs.toFixed(1)} ms (pico {telemetry.maxRenderDelayMs.toFixed(1)}ms)
-                  </span>
-                </div>
-                <div className={styles.hudMetric}>
-                  <span className={styles.hudLabel}>Pong / Input ACK</span>
-                  <span className={styles.hudVal}>
-                    {telemetry.pongRttMs.toFixed(1)} / {telemetry.inputRttMs.toFixed(1)} ms
-                  </span>
-                </div>
-                <div className={styles.hudMetric}>
-                  <span className={styles.hudLabel}>Latência Total</span>
-                  <span className={styles.hudVal} style={{ color: 'var(--accent-gold)' }}>
-                    ~{telemetry.totalPipelineMs.toFixed(1)} ms
-                  </span>
-                </div>
-              </div>
-            )}
           </div>
-
-          {lastInteraction && (
-            <div className={`${styles.interactionToast} ${toastClass}`} role="status">
-              <Gamepad2 size={16} />
-              <div>
-                <strong>{lastInteraction.username}</strong> ativou{' '}
-                <span>{lastInteraction.label}</span>
-              </div>
-            </div>
-          )}
-        </div>
+        )}
       </div>
+
+      {/* Portrait Mobile Ergonomic DualSense Dock right below the 16:9 video */}
+      {adCompleted && canControl && controlEnabled && inputMode === 'mobile' && dockDualSenseBelow && (
+        <MobileGamepad
+          dockBelow
+          isFullscreen={false}
+          onPadButton={setPadButton}
+          onStick={sendStick}
+          onFirstTouch={() => {
+            soundEngine.unlock();
+            setMobileHintDismissed(true);
+            if (videoRef.current) {
+              setMuted(false);
+              videoRef.current.muted = false;
+              void videoRef.current.play().catch(() => undefined);
+            }
+          }}
+        />
+      )}
 
       <div className={styles.controlBar}>
         <div className={styles.barGroup}>
           <button
             type="button"
             className={styles.iconBtn}
-            onClick={() => setMuted((m) => !m)}
+            onClick={() => {
+              soundEngine.unlock();
+              setMuted((m) => !m);
+            }}
             aria-label={muted ? 'Ativar áudio' : 'Silenciar áudio'}
           >
             {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
@@ -558,6 +726,7 @@ export function StreamPlayer({
             max={100}
             value={muted ? 0 : volume}
             onChange={(e) => {
+              soundEngine.unlock();
               setMuted(false);
               setVolume(Number(e.target.value));
             }}

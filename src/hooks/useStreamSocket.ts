@@ -1,9 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type {
-  ChatMessage,
-  GameplayInteractionEvent,
-  ServerStateSnapshot,
-} from '../../shared/types';
+import type { ChatMessage, ServerStateSnapshot } from '../../shared/types';
 import { getControlToken, getUserToken, setControlToken } from '../utils/api';
 import { soundEngine } from '../utils/soundEngine';
 
@@ -16,28 +12,38 @@ export interface ControlInputPayload {
   pressed?: boolean;
 }
 
+export interface PassRefundInfo {
+  minutes: number;
+  passes: number;
+  passInventory: number[];
+  reason: string;
+}
+
 interface UseStreamSocketOptions {
   enabled: boolean;
   onControlReset?: (reason: string) => void;
   onPaymentConfirmed?: (info: { orderId: string; kind: string; amountBrl: number; username: string }) => void;
-  onInteraction?: (event: GameplayInteractionEvent) => void;
+  onPassRefunded?: (info: PassRefundInfo) => void;
 }
 
 export function useStreamSocket({
   enabled,
   onControlReset,
   onPaymentConfirmed,
-  onInteraction,
+  onPassRefunded,
 }: UseStreamSocketOptions) {
   const [connected, setConnected] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [state, setState] = useState<ServerStateSnapshot | null>(null);
   const [socketError, setSocketError] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const seqRef = useRef(1);
+  const attemptRef = useRef(0);
   const reconnectTimerRef = useRef<number | null>(null);
 
-  const callbacksRef = useRef({ onControlReset, onPaymentConfirmed, onInteraction });
-  callbacksRef.current = { onControlReset, onPaymentConfirmed, onInteraction };
+  const callbacksRef = useRef({ onControlReset, onPaymentConfirmed, onPassRefunded });
+  callbacksRef.current = { onControlReset, onPaymentConfirmed, onPassRefunded };
 
   const syncAuth = useCallback(() => {
     const ws = wsRef.current;
@@ -65,7 +71,10 @@ export function useStreamSocket({
 
       ws.onopen = () => {
         if (unmounted) return;
+        attemptRef.current = 0;
         setConnected(true);
+        setReconnecting(false);
+        setReconnectAttempt(0);
         setSocketError(null);
         ws.send(
           JSON.stringify({
@@ -112,15 +121,19 @@ export function useStreamSocket({
             return;
           }
 
-          if (msg.type === 'interaction:triggered' && msg.event) {
-            const evt = msg.event as GameplayInteractionEvent;
-            soundEngine.playInteractionCue(evt.category, evt.actionKey);
-            callbacksRef.current.onInteraction?.(evt);
+          if (msg.type === 'payment:confirmed' && msg.payment) {
+            soundEngine.playPaymentSuccessCue();
+            callbacksRef.current.onPaymentConfirmed?.(msg.payment);
             return;
           }
 
-          if (msg.type === 'payment:confirmed' && msg.payment) {
-            callbacksRef.current.onPaymentConfirmed?.(msg.payment);
+          if (msg.type === 'pass:refunded') {
+            callbacksRef.current.onPassRefunded?.({
+              minutes: Number(msg.minutes ?? 20),
+              passes: Number(msg.passes ?? 0),
+              passInventory: Array.isArray(msg.passInventory) ? msg.passInventory : [],
+              reason: String(msg.reason || 'grace_timeout'),
+            });
             return;
           }
 
@@ -147,7 +160,11 @@ export function useStreamSocket({
       ws.onclose = () => {
         if (unmounted) return;
         setConnected(false);
-        reconnectTimerRef.current = window.setTimeout(connect, 2000);
+        setReconnecting(true);
+        attemptRef.current += 1;
+        setReconnectAttempt(attemptRef.current);
+        const delayMs = Math.min(6000, 1000 * Math.pow(1.5, Math.min(attemptRef.current - 1, 5)));
+        reconnectTimerRef.current = window.setTimeout(connect, delayMs);
       };
 
       ws.onerror = () => {
@@ -203,6 +220,8 @@ export function useStreamSocket({
 
   return {
     connected,
+    reconnecting,
+    reconnectAttempt,
     state,
     socketError,
     clearSocketError,

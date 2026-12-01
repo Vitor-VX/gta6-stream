@@ -2,15 +2,12 @@ import crypto from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { WebSocket } from 'ws';
 import { WebSocketServer } from 'ws';
-import {
-  INTERACTION_CATALOG,
-  type ActiveSessionState,
-  type ChatMessage,
-  type GameplayInteractionEvent,
-  type InteractionCategory,
-  type MusicTrack,
-  type QueueType,
-  type ServerStateSnapshot,
+import type {
+  ActiveSessionState,
+  ChatMessage,
+  QueueType,
+  ServerStateSnapshot,
+  UserRole,
 } from '../shared/types.ts';
 import { config } from './config.ts';
 import { db } from './db.ts';
@@ -27,9 +24,12 @@ interface ConnectedClient {
   ws: WebSocket;
   userId: string | null;
   username: string | null;
+  role: UserRole;
   lastSeq: number;
   msgWindowStart: number;
   msgCount: number;
+  lastMsgText: string;
+  lastMsgAt: number;
   inputWindowStart: number;
   inputCount: number;
 }
@@ -39,8 +39,7 @@ class StreamEngine {
   private clients = new Map<string, ConnectedClient>();
   private activeSessionTokenId: string | null = null;
   private tickTimer: NodeJS.Timeout | null = null;
-  private interactionCooldowns = new Map<string, number>();
-  private currentTrackEndsAt: number | null = null;
+  private queueLeaveCooldowns = new Map<string, number>();
 
   attachWebSocketServer(wss: WebSocketServer): void {
     this.wss = wss;
@@ -58,9 +57,12 @@ class StreamEngine {
         ws,
         userId: null,
         username: null,
+        role: 'user',
         lastSeq: -1,
         msgWindowStart: Date.now(),
         msgCount: 0,
+        lastMsgText: '',
+        lastMsgAt: 0,
         inputWindowStart: Date.now(),
         inputCount: 0,
       };
@@ -99,6 +101,20 @@ class StreamEngine {
     }
   }
 
+  private async logSecurity(
+    type: 'spam_blocked' | 'flood_blocked' | 'auth_failed' | 'admin_action' | 'abuse_blocked',
+    username: string | null,
+    detail: string
+  ): Promise<void> {
+    await db.addSecurityEvent({
+      id: crypto.randomUUID(),
+      type,
+      username,
+      detail,
+      createdAt: Date.now(),
+    });
+  }
+
   private async handleWsMessage(client: ConnectedClient, rawText: string): Promise<void> {
     let parsedJson: unknown;
     try {
@@ -125,16 +141,26 @@ class StreamEngine {
       if (packet.userToken) {
         const userPayload = verifyUserToken(packet.userToken);
         if (userPayload) {
-          client.userId = userPayload.sub;
-          client.username = userPayload.username;
-          client.lastSeq = -1;
+          const dbUser = await db.findUserById(userPayload.sub);
+          if (dbUser && !dbUser.banned) {
+            client.userId = dbUser.id;
+            client.username = dbUser.username;
+            client.role = dbUser.role;
+            client.lastSeq = -1;
+          } else {
+            client.userId = null;
+            client.username = null;
+            client.role = 'user';
+          }
         } else {
           client.userId = null;
           client.username = null;
+          client.role = 'user';
         }
       } else {
         client.userId = null;
         client.username = null;
+        client.role = 'user';
       }
       await this.sendFullStateToClient(client);
       return;
@@ -149,27 +175,75 @@ class StreamEngine {
         return;
       }
 
-      const now = Date.now();
-      if (now - client.msgWindowStart > 10_000) {
-        client.msgWindowStart = now;
-        client.msgCount = 0;
-      }
-      client.msgCount += 1;
-      if (client.msgCount > 8) {
+      const dbUser = await db.findUserById(client.userId);
+      if (!dbUser || dbUser.banned) {
         this.sendToClient(client, {
           type: 'error',
-          message: 'Você está enviando mensagens rápido demais.',
+          message: 'Sua conta foi suspensa pela administração.',
         });
         return;
+      }
+
+      const now = Date.now();
+      if (dbUser.mutedUntil && dbUser.mutedUntil > now) {
+        const minsLeft = Math.ceil((dbUser.mutedUntil - now) / 60000);
+        this.sendToClient(client, {
+          type: 'error',
+          message: `Você está silenciado no chat por mais ${minsLeft} min.`,
+        });
+        return;
+      }
+
+      // Skip anti-flood checks for owner/developer, enforce strictly for standard users
+      if (dbUser.role !== 'owner') {
+        if (now - client.msgWindowStart > 10_000) {
+          client.msgWindowStart = now;
+          client.msgCount = 0;
+        }
+        client.msgCount += 1;
+        if (client.msgCount > 5) {
+          await this.logSecurity('flood_blocked', client.username, 'Excesso de mensagens em 10s');
+          this.sendToClient(client, {
+            type: 'error',
+            message: 'Você está enviando mensagens rápido demais. Aguarde alguns segundos.',
+          });
+          return;
+        }
       }
 
       const cleanText = packet.text.replace(/\s+/g, ' ').trim();
       if (!cleanText) return;
 
+      if (dbUser.role !== 'owner') {
+        if (
+          cleanText.toLowerCase() === client.lastMsgText.toLowerCase() &&
+          now - client.lastMsgAt < 20_000
+        ) {
+          await this.logSecurity('spam_blocked', client.username, 'Mensagem repetida bloqueada');
+          this.sendToClient(client, {
+            type: 'error',
+            message: 'Evite repetir a mesma mensagem em sequência.',
+          });
+          return;
+        }
+        if (/(.)\1{9,}/.test(cleanText)) {
+          await this.logSecurity('spam_blocked', client.username, 'Caractere repetido excessivo');
+          this.sendToClient(client, {
+            type: 'error',
+            message: 'Mensagem bloqueada pelo filtro anti-spam.',
+          });
+          return;
+        }
+      }
+
+      client.lastMsgText = cleanText;
+      client.lastMsgAt = now;
+
       const msg: ChatMessage = {
         id: crypto.randomUUID(),
         userId: client.userId,
         username: client.username,
+        role: dbUser.role,
         text: cleanText,
         kind: 'chat',
         createdAt: now,
@@ -222,7 +296,6 @@ class StreamEngine {
       }
       client.lastSeq = packet.seq;
 
-      // Acknowledge input command with server timestamp (also acts as authoritative relay telemetry)
       this.sendToClient(client, {
         type: 'control:ack',
         seq: packet.seq,
@@ -241,21 +314,15 @@ class StreamEngine {
     if (session.phase !== 'idle' && session.phaseEndsAt && now >= session.phaseEndsAt) {
       await this.advanceQueue(session.phase === 'grace' ? 'grace_timeout' : 'time_expired');
     }
-
-    // Advance music queue when current track ends
-    if (this.currentTrackEndsAt && now >= this.currentTrackEndsAt) {
-      await this.advanceMusicQueue();
-    }
   }
 
   async getSnapshot(): Promise<ServerStateSnapshot> {
-    const [session, queue, ranking, musicQueue, recentChat, recentInteractions] = await Promise.all([
+    const [session, queue, ranking, recentChat, sys] = await Promise.all([
       db.getSession(),
       db.getQueue(),
       db.getRanking(10),
-      db.getMusicQueue(),
       db.getRecentChat(50),
-      db.getRecentInteractions(15),
+      db.getSystemSettings(),
     ]);
 
     return {
@@ -265,9 +332,8 @@ class StreamEngine {
       queue,
       nextPlayer: queue[1] || null,
       ranking,
-      musicQueue,
       recentChat,
-      recentInteractions,
+      adSettings: sys.adSettings,
       dbMode: db.mode,
       serverTime: Date.now(),
     };
@@ -276,6 +342,14 @@ class StreamEngine {
   private sendToClient(client: ConnectedClient, data: unknown): void {
     if (client.ws.readyState === client.ws.OPEN) {
       client.ws.send(JSON.stringify(data));
+    }
+  }
+
+  private sendToUser(userId: string, data: unknown): void {
+    for (const client of this.clients.values()) {
+      if (client.userId === userId && client.ws.readyState === client.ws.OPEN) {
+        client.ws.send(JSON.stringify(data));
+      }
     }
   }
 
@@ -307,37 +381,54 @@ class StreamEngine {
     });
   }
 
-  async addSystemMessage(text: string): Promise<void> {
-    const msg: ChatMessage = {
-      id: crypto.randomUUID(),
-      userId: 'system',
-      username: 'Sistema Ludora',
-      text,
-      kind: 'system',
-      createdAt: Date.now(),
-    };
-    await db.addChatMessage(msg);
-    this.broadcast({ type: 'chat:message', message: msg });
-  }
+  async joinQueue(
+    userId: string,
+    username: string,
+    type: QueueType
+  ): Promise<{ ok: boolean; error?: string }> {
+    const dbUser = await db.findUserById(userId);
+    if (!dbUser) {
+      return { ok: false, error: 'Conta não encontrada.' };
+    }
+    if (dbUser.banned) {
+      await this.logSecurity('abuse_blocked', username, 'Conta banida tentou entrar na fila');
+      return { ok: false, error: 'Conta suspensa por violação das regras.' };
+    }
 
-  async joinQueue(userId: string, username: string, type: QueueType): Promise<{ ok: boolean; error?: string }> {
     const queue = await db.getQueue();
     if (queue.some((q) => q.userId === userId)) {
       return { ok: false, error: 'Você já está na fila ou jogando agora.' };
     }
 
-    if (type === 'pass') {
-      const user = await db.findUserById(userId);
-      if (!user || user.passes < 1) {
-        return {
-          ok: false,
-          error: 'Você não possui Passe Prioritário disponível. Adquira um passe ou entre na fila gratuita.',
-        };
-      }
-      await db.updateUserStats(userId, { passes: -1 });
+    const now = Date.now();
+    const cooldownUntil = this.queueLeaveCooldowns.get(userId) || 0;
+    if (type === 'free' && dbUser.role !== 'owner' && cooldownUntil > now) {
+      const waitSec = Math.ceil((cooldownUntil - now) / 1000);
+      return {
+        ok: false,
+        error: `Aguarde ${waitSec}s antes de entrar novamente na fila gratuita.`,
+      };
     }
 
-    const updatedQueue = await db.insertQueueSorted(userId, username, type);
+    let passMinutes: number | null = null;
+    if (type === 'pass') {
+      const consumed = await db.consumePassFromInventory(userId);
+      if (!consumed.ok) {
+        return {
+          ok: false,
+          error: 'Você não possui Passe Prioritário disponível. Adquira um pacote ou jogue grátis.',
+        };
+      }
+      passMinutes = consumed.durationMinutes;
+    }
+
+    const updatedQueue = await db.insertQueueSorted(
+      userId,
+      username,
+      dbUser.role,
+      type,
+      passMinutes
+    );
     const session = await db.getSession();
 
     if (session.phase === 'idle' && updatedQueue.length > 0) {
@@ -347,7 +438,9 @@ class StreamEngine {
         ...session,
         activePlayerId: first.userId,
         activeUsername: first.username,
+        activeUserRole: first.role,
         sessionType: first.type,
+        activePassMinutes: first.passMinutes,
         phase: 'grace',
         phaseEndsAt: graceEndsAt,
         startedAt: null,
@@ -355,32 +448,37 @@ class StreamEngine {
       };
       this.activeSessionTokenId = null;
       await db.saveSession(nextSession);
-      await this.addSystemMessage(
-        `${first.username} chegou em 1º lugar e tem 60s para assumir o controle.`
-      );
-    } else {
-      await this.addSystemMessage(
-        `${username} entrou na fila (${type === 'pass' ? 'Passe Prioritário' : 'Fila Gratuita'}).`
-      );
     }
 
     await this.broadcastState();
     return { ok: true };
   }
 
-  async leaveQueue(userId: string, username: string): Promise<{ ok: boolean }> {
+  async leaveQueue(userId: string): Promise<{ ok: boolean }> {
     const queue = await db.getQueue();
     const session = await db.getSession();
+
+    this.queueLeaveCooldowns.set(userId, Date.now() + 8000);
 
     if (session.activePlayerId === userId) {
       await this.advanceQueue('player_left');
       return { ok: true };
     }
 
-    const filtered = queue.filter((q) => q.userId !== userId);
-    if (filtered.length !== queue.length) {
+    const target = queue.find((q) => q.userId === userId);
+    if (target) {
+      if (target.type === 'pass' && target.passMinutes) {
+        const refundedUser = await db.refundPassToInventory(target.userId, target.passMinutes);
+        this.sendToUser(target.userId, {
+          type: 'pass:refunded',
+          minutes: target.passMinutes,
+          passes: refundedUser?.passes ?? 1,
+          passInventory: refundedUser?.passInventory ?? [target.passMinutes],
+          reason: 'left_queue',
+        });
+      }
+      const filtered = queue.filter((q) => q.userId !== userId);
       await db.saveQueue(filtered);
-      await this.addSystemMessage(`${username} saiu da fila.`);
       await this.broadcastState();
     }
     return { ok: true };
@@ -409,7 +507,7 @@ class StreamEngine {
     const now = Date.now();
     const durationSec =
       session.sessionType === 'pass'
-        ? config.queueRules.passTurnSeconds
+        ? (session.activePassMinutes || 20) * 60
         : config.queueRules.freeTurnSeconds;
 
     const sessionTokenId = crypto.randomUUID();
@@ -425,9 +523,6 @@ class StreamEngine {
     await db.saveSession(nextSession);
 
     const controlToken = signControlToken(userId, username, sessionTokenId);
-    await this.addSystemMessage(
-      `${username} assumiu o controle da partida (${Math.round(durationSec / 60)} min).`
-    );
     await this.broadcastState();
     return { ok: true, controlToken };
   }
@@ -457,7 +552,7 @@ class StreamEngine {
     );
   }
 
-  async extendActiveSession(secondsToAdd: number, supporterName: string): Promise<boolean> {
+  async extendActiveSession(secondsToAdd: number): Promise<boolean> {
     const session = await db.getSession();
     if (session.phase !== 'playing' || !session.phaseEndsAt) {
       return false;
@@ -466,7 +561,7 @@ class StreamEngine {
     const maxAllowedMs =
       session.sessionType === 'free'
         ? config.queueRules.freeMaxSeconds * 1000
-        : config.queueRules.passTurnSeconds * 2 * 1000;
+        : Math.max(3600, (session.activePassMinutes || 20) * 60) * 2 * 1000;
 
     const baseStart = session.startedAt || Date.now();
     const proposedEnd = session.phaseEndsAt + secondsToAdd * 1000;
@@ -478,37 +573,52 @@ class StreamEngine {
       extensionsCount: session.extensionsCount + 1,
     };
     await db.saveSession(updated);
-    await this.addSystemMessage(
-      `Extensão confirmada (+${secondsToAdd}s) para ${session.activeUsername} por ${supporterName}.`
-    );
     await this.broadcastState();
     return true;
   }
 
-  private async advanceQueue(reason: 'time_expired' | 'grace_timeout' | 'player_left'): Promise<void> {
+  async advanceQueue(
+    reason: 'time_expired' | 'grace_timeout' | 'player_left' | 'admin_skipped'
+  ): Promise<void> {
     const session = await db.getSession();
     const queue = await db.getQueue();
 
     // Credit played time for ranking
     if (session.phase === 'playing' && session.activePlayerId && session.startedAt) {
-      const elapsedSec = Math.max(
-        1,
-        Math.round((Date.now() - session.startedAt) / 1000)
-      );
+      const elapsedSec = Math.max(1, Math.round((Date.now() - session.startedAt) / 1000));
       await db.updateUserStats(session.activePlayerId, { playSeconds: elapsedSec });
+    }
+
+    // Refund priority pass automatically if player missed grace call or left before claiming
+    if (
+      session.phase === 'grace' &&
+      session.sessionType === 'pass' &&
+      session.activePlayerId &&
+      session.activePassMinutes &&
+      (reason === 'grace_timeout' || reason === 'player_left')
+    ) {
+      const refundedUser = await db.refundPassToInventory(
+        session.activePlayerId,
+        session.activePassMinutes
+      );
+      this.sendToUser(session.activePlayerId, {
+        type: 'pass:refunded',
+        minutes: session.activePassMinutes,
+        passes: refundedUser?.passes ?? 1,
+        passInventory: refundedUser?.passInventory ?? [session.activePassMinutes],
+        reason,
+      });
     }
 
     const previousName = session.activeUsername;
     this.activeSessionTokenId = null;
 
-    // Reset all client controls immediately
     this.broadcast({
       type: 'control:reset',
       reason,
       previousPlayer: previousName,
     });
 
-    // Reset lastSeq for connected clients
     for (const client of this.clients.values()) {
       client.lastSeq = -1;
     }
@@ -523,136 +633,56 @@ class StreamEngine {
         ...session,
         activePlayerId: next.userId,
         activeUsername: next.username,
+        activeUserRole: next.role,
         sessionType: next.type,
+        activePassMinutes: next.passMinutes,
         phase: 'grace',
         phaseEndsAt: graceEndsAt,
         startedAt: null,
         extensionsCount: 0,
       };
       await db.saveSession(nextSession);
-
-      const reasonLabel =
-        reason === 'grace_timeout'
-          ? `${previousName || 'Jogador'} não assumiu na janela de carência.`
-          : reason === 'player_left'
-            ? `${previousName || 'Jogador'} encerrou a sessão.`
-            : `Tempo de ${previousName || 'Jogador'} encerrado.`;
-
-      await this.addSystemMessage(
-        `${reasonLabel} Próximo: ${next.username} tem 60s para assumir o controle.`
-      );
     } else {
       const idleSession: ActiveSessionState = {
         ...session,
         activePlayerId: null,
         activeUsername: null,
+        activeUserRole: null,
         sessionType: null,
+        activePassMinutes: null,
         phase: 'idle',
         phaseEndsAt: null,
         startedAt: null,
         extensionsCount: 0,
       };
       await db.saveSession(idleSession);
-      if (previousName) {
-        await this.addSystemMessage(`Sessão de ${previousName} finalizada. Fila livre agora.`);
+    }
+
+    await this.broadcastState();
+  }
+
+  // Owner/Admin exclusive powers
+  async adminSkipActive(adminUsername: string): Promise<void> {
+    await this.logSecurity('admin_action', adminUsername, 'Pulou/encerrou a vez do jogador ativo');
+    await this.advanceQueue('admin_skipped');
+  }
+
+  async adminRemoveFromQueue(adminUsername: string, targetUserId: string): Promise<void> {
+    const queue = await db.getQueue();
+    const session = await db.getSession();
+    if (session.activePlayerId === targetUserId) {
+      await this.adminSkipActive(adminUsername);
+      return;
+    }
+    const target = queue.find((q) => q.userId === targetUserId);
+    if (target) {
+      if (target.type === 'pass' && target.passMinutes) {
+        await db.refundPassToInventory(target.userId, target.passMinutes);
       }
+      await db.saveQueue(queue.filter((q) => q.userId !== targetUserId));
+      await this.logSecurity('admin_action', adminUsername, `Removeu ${target.username} da fila`);
+      await this.broadcastState();
     }
-
-    await this.broadcastState();
-  }
-
-  async triggerInteraction(
-    userId: string,
-    username: string,
-    category: InteractionCategory,
-    actionKey: string
-  ): Promise<{ ok: boolean; event?: GameplayInteractionEvent; error?: string }> {
-    const item = INTERACTION_CATALOG.find(
-      (entry) => entry.key === actionKey && entry.category === category
-    );
-    if (!item) {
-      return { ok: false, error: 'Ação de interação inválida.' };
-    }
-
-    const cooldownKey = `${userId}:${item.key}`;
-    const now = Date.now();
-    const lastUsed = this.interactionCooldowns.get(cooldownKey) || 0;
-    const waitMs = item.cooldownSec * 1000 - (now - lastUsed);
-    if (waitMs > 0) {
-      return {
-        ok: false,
-        error: `Aguarde ${Math.ceil(waitMs / 1000)}s para usar "${item.label}" novamente.`,
-      };
-    }
-
-    this.interactionCooldowns.set(cooldownKey, now);
-
-    const event: GameplayInteractionEvent = {
-      id: crypto.randomUUID(),
-      userId,
-      username,
-      category: item.category,
-      actionKey: item.key,
-      label: item.label,
-      amountBrl: item.amountBrl,
-      createdAt: now,
-    };
-
-    await db.addInteraction(event);
-    await db.updateUserStats(userId, { interactions: 1 });
-
-    this.broadcast({ type: 'interaction:triggered', event });
-    await this.broadcastState();
-    return { ok: true, event };
-  }
-
-  async requestMusic(
-    userId: string,
-    username: string,
-    title: string,
-    artist: string,
-    sourceUrl: string
-  ): Promise<{ ok: boolean; track?: MusicTrack }> {
-    const existing = await db.getMusicQueue();
-    const hasPlaying = existing.some((t) => t.status === 'playing');
-    const durationSec = 180;
-
-    const track: MusicTrack = {
-      id: crypto.randomUUID(),
-      userId,
-      username,
-      title,
-      artist,
-      sourceUrl,
-      durationSec,
-      status: hasPlaying ? 'queued' : 'playing',
-      createdAt: Date.now(),
-    };
-
-    await db.addMusicTrack(track);
-    if (!hasPlaying) {
-      this.currentTrackEndsAt = Date.now() + durationSec * 1000;
-    }
-
-    await this.addSystemMessage(`${username} pediu na rádio: ${title} — ${artist}.`);
-    await this.broadcastState();
-    return { ok: true, track };
-  }
-
-  private async advanceMusicQueue(): Promise<void> {
-    const list = await db.getMusicQueue();
-    const current = list.find((t) => t.status === 'playing');
-    if (current) {
-      await db.updateMusicStatus(current.id, 'played');
-    }
-    const next = list.find((t) => t.status === 'queued');
-    if (next) {
-      await db.updateMusicStatus(next.id, 'playing');
-      this.currentTrackEndsAt = Date.now() + next.durationSec * 1000;
-    } else {
-      this.currentTrackEndsAt = null;
-    }
-    await this.broadcastState();
   }
 }
 

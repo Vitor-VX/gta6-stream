@@ -1,4 +1,4 @@
-import { CheckCircle2, Clock, LogOut, ShieldCheck, Ticket, User, X, Zap } from 'lucide-react';
+import { CheckCircle2, Clock, Crown, LogOut, Shield, ShieldCheck, Ticket, User, X } from 'lucide-react';
 import { TERMS_VERSION, type PublicUser } from '../../shared/types';
 import styles from './Modal.module.css';
 
@@ -6,6 +6,7 @@ interface AccountModalProps {
   user: PublicUser;
   onClose: () => void;
   onBuyPass: () => void;
+  onOpenAdmin: () => void;
   onLogout: () => void;
 }
 
@@ -16,8 +17,15 @@ function formatDuration(totalSec: number): string {
   return `${mins}m ${secs}s`;
 }
 
-export function AccountModal({ user, onClose, onBuyPass, onLogout }: AccountModalProps) {
+export function AccountModal({
+  user,
+  onClose,
+  onBuyPass,
+  onOpenAdmin,
+  onLogout,
+}: AccountModalProps) {
   const termsSynced = user.termsAcceptedVersion === TERMS_VERSION;
+  const isOwner = user.role === 'owner';
 
   return (
     <div
@@ -29,7 +37,11 @@ export function AccountModal({ user, onClose, onBuyPass, onLogout }: AccountModa
       <div className={styles.modal}>
         <div className={styles.modalHeader}>
           <h2 id="account-modal-title" className={styles.modalTitle}>
-            <User size={18} color="var(--accent-orange)" />
+            {isOwner ? (
+              <Crown size={18} color="var(--accent-gold)" />
+            ) : (
+              <User size={18} color="var(--accent-orange)" />
+            )}
             <span>Minha Conta</span>
           </h2>
           <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Fechar">
@@ -40,7 +52,15 @@ export function AccountModal({ user, onClose, onBuyPass, onLogout }: AccountModa
         <div className={styles.modalBody}>
           <div className={styles.accountHero}>
             <div>
-              <div className={styles.accountName}>{user.username}</div>
+              <div className={styles.accountName}>
+                <span>{user.username}</span>
+                {isOwner && (
+                  <span className={styles.ownerTag}>
+                    <Crown size={10} />
+                    <span>Dono</span>
+                  </span>
+                )}
+              </div>
               <div className={styles.accountMeta}>
                 Membro desde {new Date(user.createdAt).toLocaleDateString('pt-BR')}
               </div>
@@ -51,14 +71,16 @@ export function AccountModal({ user, onClose, onBuyPass, onLogout }: AccountModa
             </span>
           </div>
 
-          <div className={styles.statsGrid}>
+          <div className={styles.statsGrid} style={{ gridTemplateColumns: '1fr 1fr' }}>
             <div className={styles.statBox}>
               <span className={styles.statBoxLabel}>
                 <Ticket size={13} color="var(--accent-gold)" />
-                <span>Passes</span>
+                <span>Passes Guardados</span>
               </span>
               <span className={`${styles.statBoxVal} tabular`} style={{ color: 'var(--accent-gold)' }}>
-                {user.passes}
+                {user.passInventory.length > 0
+                  ? user.passInventory.map((m) => `${m}m`).join(', ')
+                  : '0'}
               </span>
             </div>
             <div className={styles.statBox}>
@@ -69,13 +91,6 @@ export function AccountModal({ user, onClose, onBuyPass, onLogout }: AccountModa
               <span className={`${styles.statBoxVal} tabular`}>
                 {formatDuration(user.totalPlaySeconds)}
               </span>
-            </div>
-            <div className={styles.statBox}>
-              <span className={styles.statBoxLabel}>
-                <Zap size={13} color="var(--accent-orange)" />
-                <span>Interações</span>
-              </span>
-              <span className={`${styles.statBoxVal} tabular`}>{user.totalInteractions}</span>
             </div>
           </div>
 
@@ -98,6 +113,18 @@ export function AccountModal({ user, onClose, onBuyPass, onLogout }: AccountModa
             </div>
           </div>
 
+          <button
+            type="button"
+            className={styles.secondaryBtn}
+            onClick={() => {
+              onClose();
+              onOpenAdmin();
+            }}
+          >
+            <Shield size={14} color="var(--accent-gold)" />
+            <span>{isOwner ? 'Abrir Painel do Dono' : 'Acesso Administrativo (Dono)'}</span>
+          </button>
+
           <div className={styles.modalActionsRow}>
             <button
               type="button"
@@ -108,7 +135,7 @@ export function AccountModal({ user, onClose, onBuyPass, onLogout }: AccountModa
               }}
             >
               <Ticket size={15} />
-              <span>Comprar Passe</span>
+              <span>Fila Prioritária</span>
             </button>
             <button
               type="button"

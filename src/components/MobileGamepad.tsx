@@ -39,12 +39,16 @@ function readStickNorm(zoneEl: HTMLElement, clientX: number, clientY: number) {
 }
 
 interface MobileGamepadProps {
+  dockBelow?: boolean;
+  isFullscreen?: boolean;
   onPadButton: (button: string, pressed: boolean) => void;
   onStick: (stick: 'left' | 'right', x: number, y: number) => void;
   onFirstTouch?: () => void;
 }
 
 export function MobileGamepad({
+  dockBelow = false,
+  isFullscreen = false,
   onPadButton,
   onStick,
   onFirstTouch,
@@ -84,7 +88,7 @@ export function MobileGamepad({
 
   const updateKnob = (zone: HTMLDivElement | null, knob: HTMLDivElement | null, nx: number, ny: number) => {
     if (!zone || !knob) return;
-    const maxOffset = zone.clientWidth * 0.28;
+    const maxOffset = zone.clientWidth * 0.27;
     knob.style.transform = `translate3d(${(nx * maxOffset).toFixed(1)}px, ${(ny * maxOffset).toFixed(1)}px, 0)`;
   };
 
@@ -175,7 +179,6 @@ export function MobileGamepad({
     [onStick]
   );
 
-  // Smooth right analog stick RAF loop
   useEffect(() => {
     let rafId = 0;
     const loop = () => {
@@ -188,7 +191,6 @@ export function MobileGamepad({
     return () => window.cancelAnimationFrame(rafId);
   }, [emitRightStick]);
 
-  // Global cleanup on pointerup/cancel/blur
   useEffect(() => {
     const handleGlobalUp = (e: PointerEvent) => {
       resetLeftStick(e.pointerId);
@@ -275,11 +277,14 @@ export function MobileGamepad({
     `${styles.padBtn} ${extra} ${activeButtons.has(padName) ? styles.padBtnActive : ''}`;
 
   return (
-    <div className={styles.mobilePad} aria-label="Controle virtual estilo DualSense PS5">
-      {isPortrait && (
+    <div
+      className={dockBelow ? styles.mobilePadDock : styles.mobilePad}
+      aria-label="Controle virtual estilo DualSense PS5"
+    >
+      {!dockBelow && !isFullscreen && isPortrait && (
         <div className={styles.rotateBanner}>
           <RotateCw size={12} />
-          <span>Gire na horizontal + Tela Cheia para ergonômico DualSense</span>
+          <span>Gire na horizontal para melhor visão</span>
         </div>
       )}
 
@@ -331,7 +336,7 @@ export function MobileGamepad({
           aria-label="Botão Create / Share"
           {...bindPadProps('Share')}
         >
-          <Camera size={12} />
+          <Camera size={11} />
         </button>
         <div className={styles.touchpadHint} aria-hidden="true">
           <span className={styles.touchpadBar} />
@@ -342,7 +347,7 @@ export function MobileGamepad({
           aria-label="Botão Options / Menu"
           {...bindPadProps('Options')}
         >
-          <Menu size={12} />
+          <Menu size={11} />
         </button>
       </div>
 
@@ -355,7 +360,7 @@ export function MobileGamepad({
           aria-label="Cima"
           {...bindPadProps('DpadUp')}
         >
-          <ArrowUp size={13} />
+          <ArrowUp size={12} />
         </button>
         <button
           type="button"
@@ -363,7 +368,7 @@ export function MobileGamepad({
           aria-label="Baixo"
           {...bindPadProps('DpadDown')}
         >
-          <ArrowDown size={13} />
+          <ArrowDown size={12} />
         </button>
         <button
           type="button"
@@ -371,7 +376,7 @@ export function MobileGamepad({
           aria-label="Esquerda"
           {...bindPadProps('DpadLeft')}
         >
-          <ArrowLeft size={13} />
+          <ArrowLeft size={12} />
         </button>
         <button
           type="button"
@@ -379,7 +384,7 @@ export function MobileGamepad({
           aria-label="Direita"
           {...bindPadProps('DpadRight')}
         >
-          <ArrowRight size={13} />
+          <ArrowRight size={12} />
         </button>
       </div>
 
@@ -472,7 +477,7 @@ export function MobileGamepad({
           aria-label="Triângulo"
           {...bindPadProps('Triangle')}
         >
-          <Triangle size={14} strokeWidth={2.4} />
+          <Triangle size={13} strokeWidth={2.4} />
         </button>
         <button
           type="button"
@@ -480,7 +485,7 @@ export function MobileGamepad({
           aria-label="Círculo"
           {...bindPadProps('Circle')}
         >
-          <Circle size={14} strokeWidth={2.4} />
+          <Circle size={13} strokeWidth={2.4} />
         </button>
         <button
           type="button"
@@ -488,7 +493,7 @@ export function MobileGamepad({
           aria-label="Xis"
           {...bindPadProps('Cross')}
         >
-          <X size={15} strokeWidth={2.5} />
+          <X size={14} strokeWidth={2.5} />
         </button>
         <button
           type="button"
@@ -496,7 +501,7 @@ export function MobileGamepad({
           aria-label="Quadrado"
           {...bindPadProps('Square')}
         >
-          <Square size={13} strokeWidth={2.4} />
+          <Square size={12} strokeWidth={2.4} />
         </button>
       </div>
     </div>

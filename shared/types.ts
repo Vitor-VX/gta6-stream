@@ -1,19 +1,59 @@
 export const TERMS_VERSION = '2026.1';
 
+export type UserRole = 'user' | 'owner';
+
 export type QueueType = 'free' | 'pass';
 
 export type SessionPhase = 'idle' | 'grace' | 'playing';
 
-export type InteractionCategory = 'troll' | 'scare_sound' | 'support';
+export type PassTierKey = 'pass_20m' | 'pass_45m' | 'pass_60m';
+
+export type PaymentMethod = 'pix' | 'card';
+
+export interface PassTierDefinition {
+  key: PassTierKey;
+  label: string;
+  durationMinutes: number;
+  priceBrl: number;
+  description: string;
+}
+
+export const PASS_TIERS: PassTierDefinition[] = [
+  {
+    key: 'pass_20m',
+    label: 'Passe 20 Minutos',
+    durationMinutes: 20,
+    priceBrl: 10,
+    description: 'Fura a fila comum e joga por 20 minutos.',
+  },
+  {
+    key: 'pass_45m',
+    label: 'Passe 45 Minutos',
+    durationMinutes: 45,
+    priceBrl: 25,
+    description: 'Fura a fila comum e joga por 45 minutos.',
+  },
+  {
+    key: 'pass_60m',
+    label: 'Passe 60 Minutos',
+    durationMinutes: 60,
+    priceBrl: 50,
+    description: 'Sessão completa de 1 hora com prioridade na fila.',
+  },
+];
 
 export interface PublicUser {
   id: string;
   username: string;
+  role: UserRole;
   passes: number;
+  passInventory: number[];
   totalPlaySeconds: number;
   totalInteractions: number;
   termsAcceptedVersion: string | null;
   termsAcceptedAt: number | null;
+  mutedUntil: number | null;
+  banned: boolean;
   createdAt: number;
 }
 
@@ -21,7 +61,9 @@ export interface QueueEntry {
   id: string;
   userId: string;
   username: string;
+  role: UserRole;
   type: QueueType;
+  passMinutes: number | null;
   joinedAt: number;
   position: number;
 }
@@ -29,7 +71,9 @@ export interface QueueEntry {
 export interface ActiveSessionState {
   activePlayerId: string | null;
   activeUsername: string | null;
+  activeUserRole: UserRole | null;
   sessionType: QueueType | null;
+  activePassMinutes: number | null;
   phase: SessionPhase;
   phaseEndsAt: number | null;
   startedAt: number | null;
@@ -43,37 +87,16 @@ export interface ChatMessage {
   id: string;
   userId: string;
   username: string;
+  role: UserRole;
   text: string;
-  kind: 'chat' | 'system';
-  createdAt: number;
-}
-
-export interface MusicTrack {
-  id: string;
-  userId: string;
-  username: string;
-  title: string;
-  artist: string;
-  sourceUrl: string;
-  durationSec: number;
-  status: 'queued' | 'playing' | 'played';
-  createdAt: number;
-}
-
-export interface GameplayInteractionEvent {
-  id: string;
-  userId: string;
-  username: string;
-  category: InteractionCategory;
-  actionKey: string;
-  label: string;
-  amountBrl: number;
+  kind: 'chat';
   createdAt: number;
 }
 
 export interface RankingEntry {
   userId: string;
   username: string;
+  role: UserRole;
   totalPlaySeconds: number;
   totalInteractions: number;
   score: number;
@@ -91,6 +114,12 @@ export interface StreamMetricsSnapshot {
   updatedAt: number;
 }
 
+export interface AdSettings {
+  enabled: boolean;
+  durationSec: number;
+  monetagZoneId: string;
+}
+
 export interface ServerStateSnapshot {
   onlineCount: number;
   queueCount: number;
@@ -98,117 +127,32 @@ export interface ServerStateSnapshot {
   queue: QueueEntry[];
   nextPlayer: QueueEntry | null;
   ranking: RankingEntry[];
-  musicQueue: MusicTrack[];
   recentChat: ChatMessage[];
-  recentInteractions: GameplayInteractionEvent[];
+  adSettings: AdSettings;
   dbMode: 'mongodb_atlas' | 'memory_fallback';
   serverTime: number;
 }
 
-export interface InteractionCatalogItem {
-  key: string;
-  category: InteractionCategory;
-  label: string;
-  description: string;
-  cooldownSec: number;
-  amountBrl: number;
+export interface SecurityEvent {
+  id: string;
+  type: 'spam_blocked' | 'flood_blocked' | 'auth_failed' | 'admin_action' | 'abuse_blocked';
+  username: string | null;
+  detail: string;
+  createdAt: number;
 }
 
-export const INTERACTION_CATALOG: InteractionCatalogItem[] = [
-  {
-    key: 'troll_invert_camera',
-    category: 'troll',
-    label: 'Inverter Câmera',
-    description: 'Inverte eixos do mouse por 6 segundos',
-    cooldownSec: 12,
-    amountBrl: 0,
-  },
-  {
-    key: 'troll_handbrake_lock',
-    category: 'troll',
-    label: 'Travar Freio de Mão',
-    description: 'Puxa o freio de mão do veículo em movimento',
-    cooldownSec: 15,
-    amountBrl: 0,
-  },
-  {
-    key: 'troll_random_weapon',
-    category: 'troll',
-    label: 'Trocar Armamento',
-    description: 'Força troca aleatória no inventário',
-    cooldownSec: 10,
-    amountBrl: 0,
-  },
-  {
-    key: 'troll_horn_spam',
-    category: 'troll',
-    label: 'Buzina Contínua',
-    description: 'Dispara buzina intermitente por 5 segundos',
-    cooldownSec: 10,
-    amountBrl: 0,
-  },
-  {
-    key: 'sound_lspd_siren',
-    category: 'scare_sound',
-    label: 'Sirene Policial',
-    description: 'Toca sirene tática de perseguição no áudio',
-    cooldownSec: 10,
-    amountBrl: 0,
-  },
-  {
-    key: 'sound_vice_horn',
-    category: 'scare_sound',
-    label: 'Buzina Vice Synth',
-    description: 'Efeito grave de abertura retrô na stream',
-    cooldownSec: 8,
-    amountBrl: 0,
-  },
-  {
-    key: 'sound_classic_scare',
-    category: 'scare_sound',
-    label: 'Alerta de Susto',
-    description: 'Pulso sonoro agudo de susto em tempo real',
-    cooldownSec: 15,
-    amountBrl: 0,
-  },
-  {
-    key: 'sound_radio_drop',
-    category: 'scare_sound',
-    label: 'Drop de Rádio FM',
-    description: 'Vinheta rápida da rádio Vice Coast',
-    cooldownSec: 8,
-    amountBrl: 0,
-  },
-  {
-    key: 'support_armor_kit',
-    category: 'support',
-    label: 'Kit Colete e Vida',
-    description: 'Envia reforço de blindagem ao jogador',
-    cooldownSec: 12,
-    amountBrl: 0,
-  },
-  {
-    key: 'support_nitro_boost',
-    category: 'support',
-    label: 'Impulso Nitro',
-    description: 'Ativa aceleração extra na condução',
-    cooldownSec: 12,
-    amountBrl: 0,
-  },
-  {
-    key: 'support_clear_wanted',
-    category: 'support',
-    label: 'Limpar Estrelas',
-    description: 'Reduz nível de procurado em 1 estrela',
-    cooldownSec: 20,
-    amountBrl: 0,
-  },
-  {
-    key: 'support_quick_repair',
-    category: 'support',
-    label: 'Reparo Rápido',
-    description: 'Restaura integridade do veículo atual',
-    cooldownSec: 15,
-    amountBrl: 0,
-  },
-];
+export interface AdminOverviewSnapshot {
+  onlineCount: number;
+  queueCount: number;
+  usersCount: number;
+  totalPaidBrl: number;
+  paidOrdersCount: number;
+  dbMode: 'mongodb_atlas' | 'memory_fallback';
+  uptimeSec: number;
+  metrics: StreamMetricsSnapshot;
+  session: ActiveSessionState;
+  queue: QueueEntry[];
+  users: PublicUser[];
+  securityEvents: SecurityEvent[];
+  adSettings: AdSettings;
+}

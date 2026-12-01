@@ -9,7 +9,7 @@ const runtimeWebhookSecret =
 const runtimeChallengeSecret = crypto.randomBytes(32).toString('hex');
 
 export const config = {
-  port: Number(process.env.PORT || 3000),
+  port: Number(process.env.APP_PORT || 3000),
   nodeEnv: process.env.NODE_ENV || 'development',
   appUrl: process.env.APP_URL?.trim() || 'http://localhost:3000',
   mongodbUri: process.env.MONGODB_URI?.trim() || '',
@@ -22,18 +22,21 @@ export const config = {
     .split(',')
     .map((h) => h.trim().toLowerCase())
     .filter(Boolean),
+  adminPasscode: process.env.ADMIN_PASSCODE?.trim() || '',
+  adminUsername: process.env.ADMIN_USERNAME?.trim() || 'dono_ludora',
+  monetagZoneId: process.env.VITE_MONETAG_ZONE_ID?.trim() || '',
+  monetagScriptUrl: process.env.VITE_MONETAG_SCRIPT_URL?.trim() || '',
   paymentWebhookSecret: runtimeWebhookSecret,
   challengeSecret: runtimeChallengeSecret,
   allowedOriginsRaw: process.env.ALLOWED_ORIGINS?.trim() || '',
   webrtcOrigin: process.env.WEBRTC_ORIGIN?.trim() || 'https://trediogold.online',
   whepPath: process.env.WHEP_PATH?.trim() || '/cs2/whep',
   queueRules: {
-    freeTurnSeconds: 180, // 3 min padrão para fila gratuita (máximo até 10 min com regras/extensões)
-    freeMaxSeconds: 600, // 10 min limite gratuito explicado no gate
-    passTurnSeconds: 600, // 10 min sessão prioritária com passe
-    graceWindowSeconds: 60, // ~1 minuto para assumir/configurar
-    extensionSeconds: 60, // +1 minuto por R$ 2,00
+    freeTurnSeconds: 180, // 3 min padrão fila gratuita
+    freeMaxSeconds: 600, // 10 min máximo gratuito
+    passDefaultSeconds: 1200, // 20 min padrão quando passe sem duração específica
+    graceWindowSeconds: 60, // 60s para assumir a vez
+    extensionSeconds: 60,
     extensionPriceBrl: 2.0,
-    passPriceBrl: 9.9,
   },
 };

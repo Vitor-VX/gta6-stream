@@ -40,6 +40,9 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .statTimer {
@@ -56,7 +59,7 @@
 
 .tabBar {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 4px;
   padding: 8px 10px;
   border-bottom: 1px solid var(--border-subtle);
@@ -117,24 +120,43 @@
 
 .chatLine {
   font-size: 13px;
-  line-height: 1.45;
+  line-height: 1.48;
   color: var(--text-secondary);
   word-break: break-word;
 }
 
-.chatSystem {
-  padding: 7px 10px;
+.chatLineOwner {
+  padding: 6px 9px;
   border-radius: var(--radius-sm);
-  background-color: var(--bg-elevated);
-  border: 1px solid var(--border-subtle);
-  color: var(--text-secondary);
-  font-size: 12px;
+  background-color: rgba(255, 199, 0, 0.08);
+  border-left: 2px solid var(--accent-gold);
+  color: var(--text-primary);
+}
+
+.ownerBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-right: 5px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background-color: var(--accent-gold-dim);
+  border: 1px solid var(--border-gold);
+  color: var(--accent-gold);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  vertical-align: middle;
 }
 
 .chatAuthor {
   color: var(--accent-orange);
-  font-weight: 600;
+  font-weight: 700;
   margin-right: 6px;
+}
+
+.chatAuthorOwner {
+  color: var(--accent-gold);
 }
 
 .chatTime {
@@ -174,7 +196,7 @@
   padding: 0 14px;
   border-radius: var(--radius-sm);
   background-color: var(--accent-orange);
-  color: #09090b;
+  color: #070709;
   font-size: 12px;
   font-weight: 700;
   display: inline-flex;
@@ -185,21 +207,6 @@
 
 .sendBtn:hover:not(:disabled) {
   background-color: var(--accent-orange-hover);
-}
-
-.musicForm {
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--border-subtle);
-  background-color: var(--bg-inset);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.musicInputsRow {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
 }
 
 .listRow {
@@ -215,6 +222,11 @@
 
 .listRowHighlight {
   border-color: var(--border-green);
+}
+
+.listRowOwner {
+  border-color: var(--border-gold);
+  background-color: rgba(255, 199, 0, 0.06);
 }
 
 .rowMain {
@@ -240,6 +252,9 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .rowMeta {
@@ -253,15 +268,10 @@
   font-weight: 600;
 }
 
-.rowMetaGreen {
-  color: var(--accent-green);
-  font-weight: 600;
-}
-
 @media (max-width: 1023px) {
   .sidebar {
-    min-height: 360px;
-    height: 430px;
+    min-height: 340px;
+    height: 410px;
     border-radius: var(--radius-md);
   }
 
