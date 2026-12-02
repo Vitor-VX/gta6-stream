@@ -183,6 +183,7 @@ export function useWebRTCStream({
   const inputConnectSeqRef = useRef(0);
   const inputReconnectRef = useRef<number | null>(null);
   const disconnectGraceTimerRef = useRef<number | null>(null);
+  const connectingWatchdogTimerRef = useRef<number | null>(null);
   const lastOfferAtRef = useRef(0);
   const consecutiveFailuresRef = useRef(0);
   const lastLoggedRouteRef = useRef<string | null>(null);
@@ -399,6 +400,14 @@ export function useWebRTCStream({
       window.clearTimeout(disconnectGraceTimerRef.current);
       disconnectGraceTimerRef.current = null;
     }
+    if (connectingWatchdogTimerRef.current) {
+      window.clearTimeout(connectingWatchdogTimerRef.current);
+      connectingWatchdogTimerRef.current = null;
+    }
+    if (!canSendInputRef.current) {
+      lastOfferAtRef.current = 0;
+      consecutiveFailuresRef.current = 0;
+    }
     inputConnectingRef.current = false;
     lastLoggedRouteRef.current = null;
     pendingQueueRef.current.length = 0;
@@ -610,9 +619,9 @@ export function useWebRTCStream({
     }
 
     const sinceLastOfferMs = Date.now() - lastOfferAtRef.current;
-    if (lastOfferAtRef.current > 0 && sinceLastOfferMs < 3500) {
+    if (lastOfferAtRef.current > 0 && sinceLastOfferMs < 20000) {
       if (!inputReconnectRef.current) {
-        const remainingMs = 3500 - sinceLastOfferMs;
+        const remainingMs = 20000 - sinceLastOfferMs;
         inputReconnectRef.current = window.setTimeout(() => {
           inputReconnectRef.current = null;
           void connectInputPeer();
@@ -664,10 +673,14 @@ export function useWebRTCStream({
       inputPeerRef.current === pc &&
       canSendInputRef.current;
 
-    const clearDisconnectGrace = () => {
+    const clearTimers = () => {
       if (disconnectGraceTimerRef.current) {
         window.clearTimeout(disconnectGraceTimerRef.current);
         disconnectGraceTimerRef.current = null;
+      }
+      if (connectingWatchdogTimerRef.current) {
+        window.clearTimeout(connectingWatchdogTimerRef.current);
+        connectingWatchdogTimerRef.current = null;
       }
     };
 
@@ -715,10 +728,10 @@ export function useWebRTCStream({
       lastError: null,
     });
 
-    const scheduleReconnect = (errText: string, baseDelayMs = 3500) => {
+    const scheduleReconnect = (errText: string, baseDelayMs = 3000) => {
       if (sessionClosed || sessionId !== inputConnectSeqRef.current) return;
       sessionClosed = true;
-      clearDisconnectGrace();
+      clearTimers();
       inputConnectingRef.current = false;
 
       pc.onicecandidate = null;
@@ -742,11 +755,11 @@ export function useWebRTCStream({
 
       consecutiveFailuresRef.current += 1;
       const backoffMs = Math.min(
-        12000,
+        25000,
         Math.round(baseDelayMs * Math.pow(1.4, Math.min(consecutiveFailuresRef.current - 1, 3)))
       );
       const elapsedSinceOffer = Date.now() - lastOfferAtRef.current;
-      const delayMs = Math.max(backoffMs, 3500 - elapsedSinceOffer);
+      const delayMs = Math.max(backoffMs, 20000 - elapsedSinceOffer);
 
       setInputPhase('error');
       patchDiagnostics({
@@ -768,10 +781,31 @@ export function useWebRTCStream({
       disconnectGraceTimerRef.current = window.setTimeout(() => {
         disconnectGraceTimerRef.current = null;
         if (!isCurrentSession()) return;
-        if (pc.connectionState === 'disconnected' || pc.iceConnectionState === 'disconnected') {
-          scheduleReconnect('Conexão ICE interrompida após janela de recuperação', 3500);
+        if (
+          pc.connectionState === 'disconnected' ||
+          pc.iceConnectionState === 'disconnected' ||
+          pc.connectionState === 'failed' ||
+          pc.iceConnectionState === 'failed'
+        ) {
+          scheduleReconnect('Conexão ICE interrompida após 25s sem recuperação', 3000);
         }
-      }, 2500);
+      }, 25000);
+    };
+
+    const startConnectingWatchdog = () => {
+      if (connectingWatchdogTimerRef.current) return;
+      connectingWatchdogTimerRef.current = window.setTimeout(() => {
+        connectingWatchdogTimerRef.current = null;
+        if (!isCurrentSession()) return;
+        const isOpen =
+          (pc.connectionState === 'connected' ||
+            pc.iceConnectionState === 'connected' ||
+            pc.iceConnectionState === 'completed') &&
+          dc.readyState === 'open';
+        if (!isOpen) {
+          scheduleReconnect('Tempo limite de negociação ICE atingido (25s)', 3000);
+        }
+      }, 25000);
     };
 
     pc.onconnectionstatechange = () => {
@@ -784,19 +818,14 @@ export function useWebRTCStream({
         `[WebRTC Control] connectionState=${pc.connectionState} iceConnectionState=${pc.iceConnectionState} iceGatheringState=${pc.iceGatheringState}`
       );
       if (pc.connectionState === 'connected') {
-        clearDisconnectGrace();
+        clearTimers();
         consecutiveFailuresRef.current = 0;
         patchDiagnostics({ lastError: null });
         void inspectSelectedCandidatePair(pc);
       } else if (pc.connectionState === 'disconnected') {
         startDisconnectGrace();
-      } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
-        scheduleReconnect(
-          pc.connectionState === 'failed'
-            ? 'Conexão WebRTC de controle falhou (peer failed)'
-            : 'Conexão WebRTC de controle encerrada',
-          3500
-        );
+      } else if (pc.connectionState === 'failed') {
+        scheduleReconnect('Conexão WebRTC de controle falhou (peer failed)', 3000);
       }
     };
 
@@ -805,14 +834,14 @@ export function useWebRTCStream({
       patchDiagnostics({ iceConnectionState: pc.iceConnectionState });
       console.info(`[WebRTC Control] iceConnectionState=${pc.iceConnectionState}`);
       if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
-        clearDisconnectGrace();
+        clearTimers();
         consecutiveFailuresRef.current = 0;
         patchDiagnostics({ lastError: null });
         void inspectSelectedCandidatePair(pc);
       } else if (pc.iceConnectionState === 'disconnected') {
         startDisconnectGrace();
       } else if (pc.iceConnectionState === 'failed') {
-        scheduleReconnect('ICE WebRTC falhou ao negociar rota (STUN/TURN)', 3500);
+        scheduleReconnect('ICE WebRTC falhou ao negociar rota (STUN/TURN)', 3000);
       }
     };
 
@@ -840,7 +869,7 @@ export function useWebRTCStream({
 
     dc.onopen = () => {
       if (!isCurrentSession() || inputChannelRef.current !== dc) return;
-      clearDisconnectGrace();
+      clearTimers();
       consecutiveFailuresRef.current = 0;
       inputConnectingRef.current = false;
       while (pendingQueueRef.current.length) {
@@ -867,7 +896,11 @@ export function useWebRTCStream({
     dc.onclose = () => {
       if (!isCurrentSession() || inputChannelRef.current !== dc) return;
       patchDiagnostics({ inputChannelState: dc.readyState });
-      scheduleReconnect('DataChannel input fechado', 3500);
+      if (pc.iceConnectionState === 'failed' || pc.connectionState === 'failed') {
+        scheduleReconnect('DataChannel input fechado após falha ICE', 3000);
+      } else {
+        startDisconnectGrace();
+      }
     };
 
     dc.onerror = () => {
@@ -943,13 +976,14 @@ export function useWebRTCStream({
       if (!isCurrentSession()) return;
 
       offerAccepted = true;
+      startConnectingWatchdog();
       for (const nextCandidate of queuedCandidates.splice(0)) {
         await dispatchCandidate(nextCandidate);
       }
     } catch (err) {
       if (sessionId !== inputConnectSeqRef.current) return;
       const errMsg = err instanceof Error ? err.message : 'Falha ao conectar controle WebRTC';
-      scheduleReconnect(errMsg, 3500);
+      scheduleReconnect(errMsg, 3000);
     }
   }, [closeInputChannel, handleChannelMessage, inspectSelectedCandidatePair, patchDiagnostics]);
 
