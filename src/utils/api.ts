@@ -264,7 +264,7 @@ export async function createControlPeerConnection(
 
   const pc = new RTCPeerConnection({
     iceServers,
-    iceTransportPolicy: 'relay'
+    // iceTransportPolicy: 'relay'
   });
 
   pc.onicecandidate = (event) => {
