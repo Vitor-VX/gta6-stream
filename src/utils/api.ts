@@ -262,7 +262,10 @@ export async function createControlPeerConnection(
       ? initialIceServers
       : await fetchControlIceServers(apiBaseUrl);
 
-  const pc = new RTCPeerConnection({ iceServers });
+  const pc = new RTCPeerConnection({
+    iceServers,
+    iceTransportPolicy: 'relay'
+  });
 
   pc.onicecandidate = (event) => {
     if (event.candidate && event.candidate.candidate) {
