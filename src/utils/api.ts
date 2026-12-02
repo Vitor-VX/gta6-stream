@@ -263,10 +263,8 @@ export async function createControlPeerConnection(
       : await fetchControlIceServers(apiBaseUrl);
 
   const pc = new RTCPeerConnection({
-    iceServers,
-    iceTransportPolicy: 'relay',
+    iceServers: [{ urls: "stun:stun.cloudflare.com:3478" }]
   });
-
   pc.onicecandidate = (event) => {
     if (event.candidate && event.candidate.candidate) {
       void sendControlIceCandidate(apiBaseUrl, event.candidate);
