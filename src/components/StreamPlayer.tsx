@@ -157,6 +157,7 @@ export function StreamPlayer({
   const {
     videoPhase,
     inputPhase,
+    controlDiagnostics,
     statusDetail,
     telemetry,
     reconnectVideo,
@@ -430,6 +431,28 @@ export function StreamPlayer({
           ? styles.metricWarn
           : styles.metricBad;
 
+  const controlPeerHealthy =
+    controlDiagnostics.connectionState === 'connected' &&
+    (controlDiagnostics.iceConnectionState === 'connected' ||
+      controlDiagnostics.iceConnectionState === 'completed');
+  const controlPeerFailed =
+    controlDiagnostics.connectionState === 'failed' ||
+    controlDiagnostics.iceConnectionState === 'failed' ||
+    controlDiagnostics.iceConnectionState === 'disconnected';
+  const controlChannelsOpen =
+    controlDiagnostics.inputChannelState === 'open' &&
+    controlDiagnostics.mouseChannelState === 'open';
+  const controlPeerColor = controlPeerHealthy
+    ? 'var(--accent-green)'
+    : controlPeerFailed
+      ? 'var(--accent-red)'
+      : 'var(--accent-gold)';
+  const controlChannelsColor = controlChannelsOpen
+    ? 'var(--accent-green)'
+    : controlDiagnostics.lastError
+      ? 'var(--accent-red)'
+      : 'var(--accent-gold)';
+
   const showCenterHint =
     adCompleted &&
     canControl &&
@@ -679,6 +702,34 @@ export function StreamPlayer({
                       ~{telemetry.totalPipelineMs.toFixed(1)} ms
                     </span>
                   </div>
+                  <div className={styles.hudMetric}>
+                    <span className={styles.hudLabel}>Controle Peer / ICE</span>
+                    <span className={styles.hudVal} style={{ color: controlPeerColor }}>
+                      {controlDiagnostics.connectionState} / {controlDiagnostics.iceConnectionState}
+                    </span>
+                  </div>
+                  <div className={styles.hudMetric}>
+                    <span className={styles.hudLabel}>Canais input / mouse</span>
+                    <span className={styles.hudVal} style={{ color: controlChannelsColor }}>
+                      {controlDiagnostics.inputChannelState} / {controlDiagnostics.mouseChannelState}
+                    </span>
+                  </div>
+                  <div className={styles.hudMetric}>
+                    <span className={styles.hudLabel}>Servidores ICE</span>
+                    <span className={styles.hudVal}>
+                      {controlDiagnostics.iceServersCount} ({controlDiagnostics.hasTurnServer ? 'TURN ativo' : 'STUN fallback'}) · {controlDiagnostics.iceSource}
+                    </span>
+                  </div>
+                  <div className={styles.hudMetric}>
+                    <span className={styles.hudLabel}>Último erro Controle</span>
+                    <span
+                      className={styles.hudVal}
+                      style={{ color: controlDiagnostics.lastError ? 'var(--accent-red)' : undefined }}
+                      title={controlDiagnostics.lastError || 'Sem erros'}
+                    >
+                      {controlDiagnostics.lastError || 'Sem erros'}
+                    </span>
+                  </div>
                 </div>
               )}
             </div>
@@ -769,6 +820,35 @@ export function StreamPlayer({
                   <span>DualSense</span>
                 </button>
               </div>
+
+              <button
+                type="button"
+                className={`${styles.iconBtn} ${styles.controlDiagBtn} tabular`}
+                onClick={() => setShowHud((h) => !h)}
+                title={
+                  controlDiagnostics.lastError
+                    ? `Erro controle: ${controlDiagnostics.lastError}`
+                    : `Peer: ${controlDiagnostics.connectionState} | ICE: ${controlDiagnostics.iceConnectionState} | input: ${controlDiagnostics.inputChannelState} | mouse: ${controlDiagnostics.mouseChannelState}`
+                }
+                aria-label="Diagnóstico ICE e DataChannels do controle"
+              >
+                <span
+                  className={styles.controlDiagDot}
+                  style={{
+                    backgroundColor:
+                      controlPeerHealthy && controlChannelsOpen
+                        ? 'var(--accent-green)'
+                        : controlPeerFailed || controlDiagnostics.lastError
+                          ? 'var(--accent-red)'
+                          : 'var(--accent-gold)',
+                  }}
+                />
+                <span>
+                  {controlDiagnostics.lastError
+                    ? `ICE ${controlDiagnostics.iceConnectionState}`
+                    : `ICE ${controlDiagnostics.iceConnectionState} · DC ${controlChannelsOpen ? 'open' : `${controlDiagnostics.inputChannelState}/${controlDiagnostics.mouseChannelState}`}`}
+                </span>
+              </button>
 
               <button
                 type="button"
