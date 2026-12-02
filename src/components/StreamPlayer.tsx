@@ -715,9 +715,9 @@ export function StreamPlayer({
                     </span>
                   </div>
                   <div className={styles.hudMetric}>
-                    <span className={styles.hudLabel}>Servidores ICE</span>
+                    <span className={styles.hudLabel}>ICE / Candidatos</span>
                     <span className={styles.hudVal}>
-                      {controlDiagnostics.iceServersCount} ({controlDiagnostics.hasTurnServer ? 'TURN ativo' : 'STUN fallback'}) · {controlDiagnostics.iceSource}
+                      {controlDiagnostics.iceServersCount} ({controlDiagnostics.hasTurnServer ? 'TURN' : 'STUN'}) · {controlDiagnostics.sentCandidates} env.
                     </span>
                   </div>
                   <div className={styles.hudMetric}>
@@ -827,8 +827,8 @@ export function StreamPlayer({
                 onClick={() => setShowHud((h) => !h)}
                 title={
                   controlDiagnostics.lastError
-                    ? `Erro controle: ${controlDiagnostics.lastError}`
-                    : `Peer: ${controlDiagnostics.connectionState} | ICE: ${controlDiagnostics.iceConnectionState} | input: ${controlDiagnostics.inputChannelState} | mouse: ${controlDiagnostics.mouseChannelState}`
+                    ? `Erro controle: ${controlDiagnostics.lastError} | Peer: ${controlDiagnostics.connectionState} | ICE: ${controlDiagnostics.iceConnectionState} | Cand: ${controlDiagnostics.sentCandidates}`
+                    : `Peer: ${controlDiagnostics.connectionState} | ICE: ${controlDiagnostics.iceConnectionState} | Cand: ${controlDiagnostics.sentCandidates} | input: ${controlDiagnostics.inputChannelState} | mouse: ${controlDiagnostics.mouseChannelState}`
                 }
                 aria-label="Diagnóstico ICE e DataChannels do controle"
               >
@@ -844,9 +844,7 @@ export function StreamPlayer({
                   }}
                 />
                 <span>
-                  {controlDiagnostics.lastError
-                    ? `ICE ${controlDiagnostics.iceConnectionState}`
-                    : `ICE ${controlDiagnostics.iceConnectionState} · DC ${controlChannelsOpen ? 'open' : `${controlDiagnostics.inputChannelState}/${controlDiagnostics.mouseChannelState}`}`}
+                  {`Peer ${controlDiagnostics.connectionState} · ICE ${controlDiagnostics.iceConnectionState} · ${controlDiagnostics.sentCandidates}c`}
                 </span>
               </button>
 

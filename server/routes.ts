@@ -966,7 +966,6 @@ export function createApiRouter(): Router {
   router.post(
     '/api/webrtc/candidate',
     requireAuth,
-    actionRateLimiter,
     async (req: AuthenticatedRequest, res) => {
       if (!req.user) return;
       const controlToken =

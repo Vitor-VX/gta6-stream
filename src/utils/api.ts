@@ -228,7 +228,7 @@ export async function fetchControlIceServers(apiBaseUrl = ''): Promise<RTCIceSer
 export async function sendControlIceCandidate(
   apiBaseUrl: string,
   candidate: RTCIceCandidate
-): Promise<void> {
+): Promise<boolean> {
   try {
     const headers = new Headers({ 'Content-Type': 'application/json' });
     if (inMemoryUserToken) {
@@ -237,7 +237,7 @@ export async function sendControlIceCandidate(
     if (inMemoryControlToken) {
       headers.set('X-Control-Token', inMemoryControlToken);
     }
-    await fetch(`${apiBaseUrl}/api/webrtc/candidate`, {
+    const res = await fetch(`${apiBaseUrl}/api/webrtc/candidate`, {
       method: 'POST',
       headers,
       credentials: 'include',
@@ -247,7 +247,9 @@ export async function sendControlIceCandidate(
         sdpMLineIndex: candidate.sdpMLineIndex,
       }),
     });
+    return res.ok;
   } catch {
+    return false;
   }
 }
 
