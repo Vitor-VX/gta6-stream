@@ -860,7 +860,7 @@ export function createApiRouter(): Router {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 4000);
     try {
-      const upstream = await fetch(`${config.webrtcOrigin}/api/ice-servers`, {
+      const upstream = await fetch(`${config.wssOrigin}/api/ice-servers`, {
         method: 'GET',
         signal: controller.signal,
       });
@@ -930,7 +930,7 @@ export function createApiRouter(): Router {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 5000);
       try {
-        const upstream = await fetch(`${config.webrtcOrigin}/api/webrtc/offer`, {
+        const upstream = await fetch(`${config.wssOrigin}/api/webrtc/offer`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ sdp: validated.data }),
@@ -991,7 +991,7 @@ export function createApiRouter(): Router {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 4000);
       try {
-        const upstream = await fetch(`${config.webrtcOrigin}/api/webrtc/candidate`, {
+        const upstream = await fetch(`${config.wssOrigin}/api/webrtc/candidate`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
