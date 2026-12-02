@@ -130,9 +130,8 @@ export async function apiRequest<T>(
   return data as T;
 }
 
-export const STUN_FALLBACK_ICE_SERVERS: RTCIceServer[] = [
-  { urls: 'stun:stun.cloudflare.com:3478' },
-  { urls: 'stun:stun.l.google.com:19302' },
+export const FALLBACK_ICE_SERVERS: RTCIceServer[] = [
+  { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] },
 ];
 
 export function normalizeIceServers(raw: unknown): RTCIceServer[] {
@@ -142,7 +141,7 @@ export function normalizeIceServers(raw: unknown): RTCIceServer[] {
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue;
     const record = item as Record<string, unknown>;
-    const rawUrls = record.urls;
+    const rawUrls = record.urls ?? record.Urls;
     let urls: string | string[] | null = null;
 
     if (typeof rawUrls === 'string' && rawUrls.trim()) {
@@ -159,11 +158,13 @@ export function normalizeIceServers(raw: unknown): RTCIceServer[] {
     if (!urls) continue;
 
     const entry: RTCIceServer = { urls };
-    if (typeof record.username === 'string' && record.username.length > 0) {
-      entry.username = record.username;
+    const rawUsername = record.username ?? record.Username;
+    const rawCredential = record.credential ?? record.Credential;
+    if (typeof rawUsername === 'string' && rawUsername.length > 0) {
+      entry.username = rawUsername;
     }
-    if (typeof record.credential === 'string' && record.credential.length > 0) {
-      entry.credential = record.credential;
+    if (typeof rawCredential === 'string' && rawCredential.length > 0) {
+      entry.credential = rawCredential;
     }
     normalized.push(entry);
   }
@@ -178,7 +179,7 @@ export function hasTurnIceServer(servers: RTCIceServer[]): boolean {
   });
 }
 
-export async function fetchControlIceServers(): Promise<{
+export async function fetchControlIceServersWithSource(apiBaseUrl = ''): Promise<{
   iceServers: RTCIceServer[];
   source: 'api' | 'stun_fallback';
 }> {
@@ -189,23 +190,23 @@ export async function fetchControlIceServers(): Promise<{
     if (inMemoryUserToken) {
       headers.set('Authorization', `Bearer ${inMemoryUserToken}`);
     }
-    const resp = await fetch('/api/ice-servers', {
-      method: 'GET',
+    const res = await fetch(`${apiBaseUrl}/api/ice-servers`, {
+      cache: 'no-store',
       headers,
       credentials: 'include',
       signal: controller.signal,
     });
     window.clearTimeout(timer);
-    if (!resp.ok) {
-      return { iceServers: STUN_FALLBACK_ICE_SERVERS, source: 'stun_fallback' };
+    if (!res.ok) {
+      return { iceServers: FALLBACK_ICE_SERVERS, source: 'stun_fallback' };
     }
-    const data = (await resp.json()) as
+    const data = (await res.json()) as
       | RTCIceServer[]
       | { iceServers?: unknown; source?: string };
     const candidateList = Array.isArray(data) ? data : data?.iceServers;
     const normalized = normalizeIceServers(candidateList);
     if (normalized.length === 0) {
-      return { iceServers: STUN_FALLBACK_ICE_SERVERS, source: 'stun_fallback' };
+      return { iceServers: FALLBACK_ICE_SERVERS, source: 'stun_fallback' };
     }
     const isFallbackFromServer =
       !Array.isArray(data) && data?.source === 'stun_fallback' && !hasTurnIceServer(normalized);
@@ -215,7 +216,59 @@ export async function fetchControlIceServers(): Promise<{
     };
   } catch {
     window.clearTimeout(timer);
-    return { iceServers: STUN_FALLBACK_ICE_SERVERS, source: 'stun_fallback' };
+    return { iceServers: FALLBACK_ICE_SERVERS, source: 'stun_fallback' };
   }
 }
+
+export async function fetchControlIceServers(apiBaseUrl = ''): Promise<RTCIceServer[]> {
+  const result = await fetchControlIceServersWithSource(apiBaseUrl);
+  return result.iceServers;
+}
+
+export async function sendControlIceCandidate(
+  apiBaseUrl: string,
+  candidate: RTCIceCandidate
+): Promise<void> {
+  try {
+    const headers = new Headers({ 'Content-Type': 'application/json' });
+    if (inMemoryUserToken) {
+      headers.set('Authorization', `Bearer ${inMemoryUserToken}`);
+    }
+    if (inMemoryControlToken) {
+      headers.set('X-Control-Token', inMemoryControlToken);
+    }
+    await fetch(`${apiBaseUrl}/api/webrtc/candidate`, {
+      method: 'POST',
+      headers,
+      credentials: 'include',
+      body: JSON.stringify({
+        candidate: candidate.candidate,
+        sdpMid: candidate.sdpMid,
+        sdpMLineIndex: candidate.sdpMLineIndex,
+      }),
+    });
+  } catch {
+  }
+}
+
+export async function createControlPeerConnection(
+  apiBaseUrl = '',
+  initialIceServers?: RTCIceServer[]
+): Promise<RTCPeerConnection> {
+  const iceServers =
+    initialIceServers && initialIceServers.length > 0
+      ? initialIceServers
+      : await fetchControlIceServers(apiBaseUrl);
+
+  const pc = new RTCPeerConnection({ iceServers });
+
+  pc.onicecandidate = (event) => {
+    if (event.candidate && event.candidate.candidate) {
+      void sendControlIceCandidate(apiBaseUrl, event.candidate);
+    }
+  };
+
+  return pc;
+}
+
 

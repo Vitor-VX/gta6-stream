@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StreamMetricsSnapshot } from '../../shared/types';
 import {
-  fetchControlIceServers,
+  createControlPeerConnection,
+  fetchControlIceServersWithSource,
   getControlToken,
   getUserToken,
   hasTurnIceServer,
   normalizeIceServers,
+  sendControlIceCandidate,
 } from '../utils/api';
 
 const BACKEND_ORIGIN = 'https://trediogold.online';
@@ -295,6 +297,7 @@ export function useWebRTCStream({
       inputChannelRef.current = null;
     }
     if (inputPeerRef.current) {
+      inputPeerRef.current.onicecandidate = null;
       inputPeerRef.current.onconnectionstatechange = null;
       inputPeerRef.current.oniceconnectionstatechange = null;
       inputPeerRef.current.onicegatheringstatechange = null;
@@ -474,7 +477,7 @@ export function useWebRTCStream({
     inputConnectingRef.current = true;
     setInputPhase('connecting');
 
-    const iceConfig = await fetchControlIceServers();
+    const iceConfig = await fetchControlIceServersWithSource('');
     if (attemptSeq !== inputConnectSeqRef.current || !canSendInputRef.current) {
       inputConnectingRef.current = false;
       return;
@@ -487,8 +490,35 @@ export function useWebRTCStream({
       resolvedSource = 'offer';
     }
 
-    const pc = new RTCPeerConnection({ iceServers: resolvedIceServers });
+    const pc = await createControlPeerConnection('', resolvedIceServers);
+    if (attemptSeq !== inputConnectSeqRef.current || !canSendInputRef.current) {
+      pc.onicecandidate = null;
+      try {
+        pc.close();
+      } catch {
+        void 0;
+      }
+      inputConnectingRef.current = false;
+      return;
+    }
     inputPeerRef.current = pc;
+
+    let offerAccepted = false;
+    const queuedCandidates: RTCIceCandidate[] = [];
+    const baseOnIceCandidate = pc.onicecandidate;
+    pc.onicecandidate = (event) => {
+      if (inputPeerRef.current !== pc) return;
+      if (!event.candidate || !event.candidate.candidate) return;
+      if (!offerAccepted) {
+        queuedCandidates.push(event.candidate);
+        return;
+      }
+      if (baseOnIceCandidate) {
+        baseOnIceCandidate.call(pc, event);
+      } else {
+        void sendControlIceCandidate('', event.candidate);
+      }
+    };
 
     const dc = pc.createDataChannel('input', { ordered: true });
     const mdc = pc.createDataChannel('mouse', { ordered: false, maxRetransmits: 0 });
@@ -689,6 +719,14 @@ export function useWebRTCStream({
         type: 'answer',
         sdp: sanitizeSdp(data.sdp),
       });
+
+      offerAccepted = true;
+      while (queuedCandidates.length > 0) {
+        const nextCandidate = queuedCandidates.shift();
+        if (nextCandidate) {
+          void sendControlIceCandidate('', nextCandidate);
+        }
+      }
     } catch (err) {
       if (attemptSeq !== inputConnectSeqRef.current) return;
       const errMsg = err instanceof Error ? err.message : 'Falha ao conectar controle WebRTC';
