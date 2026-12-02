@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StreamMetricsSnapshot } from '../../shared/types';
-import { getControlToken, getUserToken } from '../utils/api';
+import {
+  fetchControlIceServers,
+  getControlToken,
+  getUserToken,
+  hasTurnIceServer,
+  normalizeIceServers,
+} from '../utils/api';
 
 const BACKEND_ORIGIN = 'https://trediogold.online';
 const ICE_SERVERS: RTCIceServer[] = [
@@ -13,6 +19,19 @@ const MOUSE_PKT_DELTA_TS = 6;
 
 export type VideoPhase = 'idle' | 'connecting' | 'live' | 'standby';
 export type InputPhase = 'disconnected' | 'connecting' | 'connected' | 'error';
+
+export interface ControlDiagnostics {
+  connectionState: RTCPeerConnectionState | 'new';
+  iceConnectionState: RTCIceConnectionState | 'new';
+  iceGatheringState: RTCIceGatheringState | 'new';
+  inputChannelState: RTCDataChannelState | 'closed';
+  mouseChannelState: RTCDataChannelState | 'closed';
+  iceServersCount: number;
+  hasTurnServer: boolean;
+  iceSource: 'api' | 'offer' | 'stun_fallback';
+  lastError: string | null;
+  updatedAt: number;
+}
 
 export interface PipelineTelemetry {
   captureMs: number;
@@ -130,13 +149,28 @@ export function useWebRTCStream({
     totalPipelineMs: 0,
   });
 
+  const [controlDiagnostics, setControlDiagnostics] = useState<ControlDiagnostics>({
+    connectionState: 'new',
+    iceConnectionState: 'new',
+    iceGatheringState: 'new',
+    inputChannelState: 'closed',
+    mouseChannelState: 'closed',
+    iceServersCount: 0,
+    hasTurnServer: false,
+    iceSource: 'stun_fallback',
+    lastError: null,
+    updatedAt: 0,
+  });
+
   const videoPeerRef = useRef<RTCPeerConnection | null>(null);
   const videoReconnectRef = useRef<number | null>(null);
   const inputPeerRef = useRef<RTCPeerConnection | null>(null);
   const inputChannelRef = useRef<RTCDataChannel | null>(null);
   const mouseChannelRef = useRef<RTCDataChannel | null>(null);
   const inputConnectingRef = useRef(false);
+  const inputConnectSeqRef = useRef(0);
   const inputReconnectRef = useRef<number | null>(null);
+  const offerIceServersCacheRef = useRef<RTCIceServer[]>([]);
 
   const pendingQueueRef = useRef<string[]>([]);
   const heldKeysRef = useRef<Set<string>>(new Set());
@@ -219,7 +253,16 @@ export function useWebRTCStream({
     heldPadButtonsRef.current.clear();
   }, []);
 
+  const patchDiagnostics = useCallback((patch: Partial<ControlDiagnostics>) => {
+    setControlDiagnostics((prev) => ({
+      ...prev,
+      ...patch,
+      updatedAt: Date.now(),
+    }));
+  }, []);
+
   const closeInputChannel = useCallback(() => {
+    inputConnectSeqRef.current += 1;
     if (inputReconnectRef.current) {
       window.clearTimeout(inputReconnectRef.current);
       inputReconnectRef.current = null;
@@ -228,33 +271,48 @@ export function useWebRTCStream({
     pendingQueueRef.current.length = 0;
 
     if (mouseChannelRef.current) {
+      mouseChannelRef.current.onopen = null;
+      mouseChannelRef.current.onclose = null;
+      mouseChannelRef.current.onerror = null;
       mouseChannelRef.current.removeEventListener('message', handleChannelMessage);
       try {
         mouseChannelRef.current.close();
       } catch {
-        // ignore
+        void 0;
       }
       mouseChannelRef.current = null;
     }
     if (inputChannelRef.current) {
+      inputChannelRef.current.onopen = null;
+      inputChannelRef.current.onclose = null;
+      inputChannelRef.current.onerror = null;
       inputChannelRef.current.removeEventListener('message', handleChannelMessage);
       try {
         inputChannelRef.current.close();
       } catch {
-        // ignore
+        void 0;
       }
       inputChannelRef.current = null;
     }
     if (inputPeerRef.current) {
+      inputPeerRef.current.onconnectionstatechange = null;
+      inputPeerRef.current.oniceconnectionstatechange = null;
+      inputPeerRef.current.onicegatheringstatechange = null;
       try {
         inputPeerRef.current.close();
       } catch {
-        // ignore
+        void 0;
       }
       inputPeerRef.current = null;
     }
     setInputPhase('disconnected');
-  }, [handleChannelMessage]);
+    patchDiagnostics({
+      connectionState: 'closed',
+      iceConnectionState: 'closed',
+      inputChannelState: 'closed',
+      mouseChannelState: 'closed',
+    });
+  }, [handleChannelMessage, patchDiagnostics]);
 
   const sendMouseDeltaDirect = useCallback((dx: number, dy: number) => {
     if (!canSendInputRef.current) return;
@@ -388,37 +446,49 @@ export function useWebRTCStream({
 
     const existingPeer = inputPeerRef.current;
     const existingDc = inputChannelRef.current;
-    if (
+    const isPeerAlive =
       existingPeer &&
       existingPeer.connectionState !== 'closed' &&
       existingPeer.connectionState !== 'failed' &&
+      existingPeer.iceConnectionState !== 'failed' &&
+      existingPeer.iceConnectionState !== 'closed';
+    if (
+      isPeerAlive &&
       existingDc &&
       (existingDc.readyState === 'open' || existingDc.readyState === 'connecting')
     ) {
       setInputPhase(existingDc.readyState === 'open' ? 'connected' : 'connecting');
+      patchDiagnostics({
+        connectionState: existingPeer.connectionState,
+        iceConnectionState: existingPeer.iceConnectionState,
+        iceGatheringState: existingPeer.iceGatheringState,
+        inputChannelState: existingDc.readyState,
+        mouseChannelState: mouseChannelRef.current?.readyState ?? 'closed',
+      });
       return;
     }
 
     closeInputChannel();
+    const attemptSeq = inputConnectSeqRef.current + 1;
+    inputConnectSeqRef.current = attemptSeq;
     inputConnectingRef.current = true;
     setInputPhase('connecting');
 
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
-    inputPeerRef.current = pc;
+    const iceConfig = await fetchControlIceServers();
+    if (attemptSeq !== inputConnectSeqRef.current || !canSendInputRef.current) {
+      inputConnectingRef.current = false;
+      return;
+    }
 
-    pc.onconnectionstatechange = () => {
-      if (inputPeerRef.current !== pc) return;
-      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
-        inputConnectingRef.current = false;
-        if (!canSendInputRef.current) {
-          setInputPhase('disconnected');
-          return;
-        }
-        setInputPhase('error');
-        if (inputReconnectRef.current) window.clearTimeout(inputReconnectRef.current);
-        inputReconnectRef.current = window.setTimeout(() => void connectInputPeer(), 600);
-      }
-    };
+    let resolvedIceServers = iceConfig.iceServers;
+    let resolvedSource: 'api' | 'offer' | 'stun_fallback' = iceConfig.source;
+    if (resolvedSource === 'stun_fallback' && offerIceServersCacheRef.current.length > 0) {
+      resolvedIceServers = offerIceServersCacheRef.current;
+      resolvedSource = 'offer';
+    }
+
+    const pc = new RTCPeerConnection({ iceServers: resolvedIceServers });
+    inputPeerRef.current = pc;
 
     const dc = pc.createDataChannel('input', { ordered: true });
     const mdc = pc.createDataChannel('mouse', { ordered: false, maxRetransmits: 0 });
@@ -427,6 +497,69 @@ export function useWebRTCStream({
 
     inputChannelRef.current = dc;
     mouseChannelRef.current = mdc;
+
+    patchDiagnostics({
+      connectionState: pc.connectionState,
+      iceConnectionState: pc.iceConnectionState,
+      iceGatheringState: pc.iceGatheringState,
+      inputChannelState: dc.readyState,
+      mouseChannelState: mdc.readyState,
+      iceServersCount: resolvedIceServers.length,
+      hasTurnServer: hasTurnIceServer(resolvedIceServers),
+      iceSource: resolvedSource,
+      lastError: null,
+    });
+
+    const scheduleReconnect = (errText: string, delayMs: number) => {
+      inputConnectingRef.current = false;
+      if (!canSendInputRef.current) {
+        setInputPhase('disconnected');
+        return;
+      }
+      setInputPhase('error');
+      patchDiagnostics({
+        connectionState: pc.connectionState,
+        iceConnectionState: pc.iceConnectionState,
+        inputChannelState: dc.readyState,
+        mouseChannelState: mdc.readyState,
+        lastError: errText,
+      });
+      if (inputReconnectRef.current) window.clearTimeout(inputReconnectRef.current);
+      inputReconnectRef.current = window.setTimeout(() => void connectInputPeer(), delayMs);
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (inputPeerRef.current !== pc) return;
+      patchDiagnostics({
+        connectionState: pc.connectionState,
+        iceConnectionState: pc.iceConnectionState,
+      });
+      if (pc.connectionState === 'connected') {
+        patchDiagnostics({ lastError: null });
+      } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        scheduleReconnect(
+          pc.connectionState === 'failed'
+            ? 'Conexão WebRTC de controle falhou (peer failed)'
+            : 'Conexão WebRTC de controle encerrada',
+          650
+        );
+      }
+    };
+
+    pc.oniceconnectionstatechange = () => {
+      if (inputPeerRef.current !== pc) return;
+      patchDiagnostics({ iceConnectionState: pc.iceConnectionState });
+      if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+        patchDiagnostics({ lastError: null });
+      } else if (pc.iceConnectionState === 'failed') {
+        scheduleReconnect('ICE WebRTC falhou ao negociar rota (STUN/TURN)', 750);
+      }
+    };
+
+    pc.onicegatheringstatechange = () => {
+      if (inputPeerRef.current !== pc) return;
+      patchDiagnostics({ iceGatheringState: pc.iceGatheringState });
+    };
 
     dc.addEventListener('message', handleChannelMessage);
     mdc.addEventListener('message', handleChannelMessage);
@@ -440,23 +573,50 @@ export function useWebRTCStream({
           try {
             dc.send(next);
           } catch {
-            // ignore
+            void 0;
           }
         }
       }
       setInputPhase('connected');
+      patchDiagnostics({
+        connectionState: pc.connectionState,
+        iceConnectionState: pc.iceConnectionState,
+        inputChannelState: dc.readyState,
+        mouseChannelState: mdc.readyState,
+        lastError: null,
+      });
     };
 
     dc.onclose = () => {
       if (inputChannelRef.current !== dc) return;
-      inputConnectingRef.current = false;
-      if (!canSendInputRef.current) {
-        setInputPhase('disconnected');
-        return;
-      }
-      setInputPhase('connecting');
-      if (inputReconnectRef.current) window.clearTimeout(inputReconnectRef.current);
-      inputReconnectRef.current = window.setTimeout(() => void connectInputPeer(), 600);
+      patchDiagnostics({ inputChannelState: dc.readyState });
+      scheduleReconnect('DataChannel input fechado', 600);
+    };
+
+    dc.onerror = () => {
+      if (inputChannelRef.current !== dc) return;
+      patchDiagnostics({
+        inputChannelState: dc.readyState,
+        lastError: 'Erro no DataChannel input',
+      });
+    };
+
+    mdc.onopen = () => {
+      if (mouseChannelRef.current !== mdc) return;
+      patchDiagnostics({ mouseChannelState: mdc.readyState });
+    };
+
+    mdc.onclose = () => {
+      if (mouseChannelRef.current !== mdc) return;
+      patchDiagnostics({ mouseChannelState: mdc.readyState });
+    };
+
+    mdc.onerror = () => {
+      if (mouseChannelRef.current !== mdc) return;
+      patchDiagnostics({
+        mouseChannelState: mdc.readyState,
+        lastError: 'Erro no DataChannel mouse',
+      });
     };
 
     try {
@@ -466,13 +626,19 @@ export function useWebRTCStream({
       if (pc.iceGatheringState !== 'complete') {
         await new Promise<void>((resolve) => {
           const timeout = window.setTimeout(resolve, 2500);
-          pc.addEventListener('icegatheringstatechange', () => {
+          const onGather = () => {
             if (pc.iceGatheringState === 'complete') {
               window.clearTimeout(timeout);
+              pc.removeEventListener('icegatheringstatechange', onGather);
               resolve();
             }
-          });
+          };
+          pc.addEventListener('icegatheringstatechange', onGather);
         });
+      }
+
+      if (attemptSeq !== inputConnectSeqRef.current || inputPeerRef.current !== pc) {
+        return;
       }
 
       const userToken = getUserToken();
@@ -491,25 +657,44 @@ export function useWebRTCStream({
         body: JSON.stringify({ sdp: pc.localDescription?.sdp || '', controlToken }),
       });
 
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const data = (await resp.json()) as { sdp?: string };
+      if (!resp.ok) {
+        const errPayload = (await resp.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(errPayload?.error || `HTTP ${resp.status}`);
+      }
+      const data = (await resp.json()) as { sdp?: string; iceServers?: unknown };
       if (!data?.sdp) throw new Error('Resposta sem SDP answer');
+
+      const offerServers = normalizeIceServers(data.iceServers);
+      if (offerServers.length > 0) {
+        offerIceServersCacheRef.current = offerServers;
+        if (resolvedSource === 'stun_fallback' && typeof pc.setConfiguration === 'function') {
+          try {
+            pc.setConfiguration({ iceServers: offerServers });
+            patchDiagnostics({
+              iceServersCount: offerServers.length,
+              hasTurnServer: hasTurnIceServer(offerServers),
+              iceSource: 'offer',
+            });
+          } catch {
+            void 0;
+          }
+        }
+      }
+
+      if (attemptSeq !== inputConnectSeqRef.current || inputPeerRef.current !== pc) {
+        return;
+      }
 
       await pc.setRemoteDescription({
         type: 'answer',
         sdp: sanitizeSdp(data.sdp),
       });
-    } catch {
-      inputConnectingRef.current = false;
-      if (!canSendInputRef.current) {
-        setInputPhase('disconnected');
-        return;
-      }
-      setInputPhase('error');
-      if (inputReconnectRef.current) window.clearTimeout(inputReconnectRef.current);
-      inputReconnectRef.current = window.setTimeout(() => void connectInputPeer(), 1200);
+    } catch (err) {
+      if (attemptSeq !== inputConnectSeqRef.current) return;
+      const errMsg = err instanceof Error ? err.message : 'Falha ao conectar controle WebRTC';
+      scheduleReconnect(errMsg, 1200);
     }
-  }, [closeInputChannel, handleChannelMessage]);
+  }, [closeInputChannel, handleChannelMessage, patchDiagnostics]);
 
   const startVideo = useCallback(async () => {
     if (!enabled) return;
@@ -831,6 +1016,7 @@ export function useWebRTCStream({
   return {
     videoPhase,
     inputPhase,
+    controlDiagnostics,
     statusDetail,
     telemetry,
     reconnectVideo: startVideo,

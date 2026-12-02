@@ -824,6 +824,44 @@ export function createApiRouter(): Router {
   });
 
   // WebRTC / WHEP endpoints
+  router.get('/api/ice-servers', async (_req, res) => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 4000);
+    try {
+      const upstream = await fetch(`${config.webrtcOrigin}/api/ice-servers`, {
+        method: 'GET',
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (upstream.ok) {
+        const payload = (await upstream.json().catch(() => null)) as
+          | RTCIceServer[]
+          | { iceServers?: RTCIceServer[] }
+          | null;
+        const list = Array.isArray(payload)
+          ? payload
+          : Array.isArray(payload?.iceServers)
+            ? payload.iceServers
+            : [];
+        if (list.length > 0) {
+          res.json({ ok: true, source: 'upstream', iceServers: list });
+          return;
+        }
+      }
+    } catch {
+      clearTimeout(timeout);
+    }
+
+    res.json({
+      ok: true,
+      source: 'stun_fallback',
+      iceServers: [
+        { urls: 'stun:stun.cloudflare.com:3478' },
+        { urls: 'stun:stun.l.google.com:19302' },
+      ],
+    });
+  });
+
   router.post(
     '/api/webrtc/offer',
     requireAuth,
@@ -874,12 +912,16 @@ export function createApiRouter(): Router {
           });
           return;
         }
-        const data = (await upstream.json()) as { sdp?: string };
+        const data = (await upstream.json()) as { sdp?: string; iceServers?: RTCIceServer[] };
         if (!data?.sdp) {
           res.status(502).json({ ok: false, error: 'Resposta sem SDP answer.' });
           return;
         }
-        res.json({ ok: true, sdp: data.sdp });
+        res.json({
+          ok: true,
+          sdp: data.sdp,
+          ...(Array.isArray(data.iceServers) ? { iceServers: data.iceServers } : {}),
+        });
       } catch (err) {
         clearTimeout(timeout);
         const message = err instanceof Error ? err.message : 'Falha na sinalização WebRTC.';
