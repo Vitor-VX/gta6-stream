@@ -32,6 +32,10 @@ export interface ControlDiagnostics {
   hasTurnServer: boolean;
   iceSource: 'api' | 'offer' | 'stun_fallback';
   sentCandidates: number;
+  routeType: 'direct' | 'relay' | 'unknown';
+  localCandidateType: string | null;
+  remoteCandidateType: string | null;
+  selectedPairSummary: string | null;
   lastError: string | null;
   updatedAt: number;
 }
@@ -162,6 +166,10 @@ export function useWebRTCStream({
     hasTurnServer: false,
     iceSource: 'stun_fallback',
     sentCandidates: 0,
+    routeType: 'unknown',
+    localCandidateType: null,
+    remoteCandidateType: null,
+    selectedPairSummary: null,
     lastError: null,
     updatedAt: 0,
   });
@@ -177,6 +185,7 @@ export function useWebRTCStream({
   const disconnectGraceTimerRef = useRef<number | null>(null);
   const lastOfferAtRef = useRef(0);
   const consecutiveFailuresRef = useRef(0);
+  const lastLoggedRouteRef = useRef<string | null>(null);
   const offerIceServersCacheRef = useRef<RTCIceServer[]>([]);
 
   const pendingQueueRef = useRef<string[]>([]);
@@ -268,6 +277,118 @@ export function useWebRTCStream({
     }));
   }, []);
 
+  const inspectSelectedCandidatePair = useCallback(
+    async (pc: RTCPeerConnection | null) => {
+      if (!pc || pc.connectionState === 'closed') return;
+      try {
+        const stats = await pc.getStats();
+        let selectedPairId: string | null = null;
+        interface CandidatePairStats {
+          localCandidateId?: string;
+          remoteCandidateId?: string;
+          state?: string;
+          nominated?: boolean;
+          currentRoundTripTime?: number;
+        }
+        let selectedPair: CandidatePairStats | null = null;
+
+        const candidates = new Map<
+          string,
+          { candidateType?: string; protocol?: string; address?: string; ip?: string }
+        >();
+
+        for (const report of stats.values()) {
+          const rec = report as unknown as Record<string, unknown>;
+          if (report.type === 'transport' && typeof rec.selectedCandidatePairId === 'string') {
+            selectedPairId = rec.selectedCandidatePairId;
+          }
+          if (report.type === 'local-candidate' || report.type === 'remote-candidate') {
+            candidates.set(report.id, {
+              candidateType: typeof rec.candidateType === 'string' ? rec.candidateType : undefined,
+              protocol: typeof rec.protocol === 'string' ? rec.protocol : undefined,
+              address: typeof rec.address === 'string' ? rec.address : undefined,
+              ip: typeof rec.ip === 'string' ? rec.ip : undefined,
+            });
+          }
+        }
+
+        for (const report of stats.values()) {
+          if (report.type !== 'candidate-pair') continue;
+          const pair = report as unknown as CandidatePairStats;
+          if (selectedPairId && report.id === selectedPairId) {
+            selectedPair = pair;
+            break;
+          }
+          if (!selectedPair && pair.nominated && pair.state === 'succeeded') {
+            selectedPair = pair;
+          } else if (!selectedPair && pair.state === 'succeeded') {
+            selectedPair = pair;
+          }
+        }
+
+        if (!selectedPair || inputPeerRef.current !== pc) return;
+
+        const localCand = selectedPair.localCandidateId
+          ? candidates.get(selectedPair.localCandidateId)
+          : undefined;
+        const remoteCand = selectedPair.remoteCandidateId
+          ? candidates.get(selectedPair.remoteCandidateId)
+          : undefined;
+
+        const localType = localCand?.candidateType ?? null;
+        const remoteType = remoteCand?.candidateType ?? null;
+        const routeType: 'direct' | 'relay' | 'unknown' =
+          localType === 'relay' || remoteType === 'relay'
+            ? 'relay'
+            : localType === 'host' ||
+                localType === 'srflx' ||
+                localType === 'prflx' ||
+                remoteType === 'host' ||
+                remoteType === 'srflx' ||
+                remoteType === 'prflx'
+              ? 'direct'
+              : 'unknown';
+
+        const proto = localCand?.protocol || remoteCand?.protocol;
+        const rttSuffix =
+          typeof selectedPair.currentRoundTripTime === 'number'
+            ? ` · ${Math.round(selectedPair.currentRoundTripTime * 1000)}ms`
+            : '';
+        const summary = `${localType || '?'} <-> ${remoteType || '?'}${proto ? ` (${proto})` : ''}${rttSuffix}`;
+
+        setControlDiagnostics((prev) => {
+          if (
+            prev.routeType === routeType &&
+            prev.localCandidateType === localType &&
+            prev.remoteCandidateType === remoteType &&
+            prev.selectedPairSummary === summary
+          ) {
+            return prev;
+          }
+          return {
+            ...prev,
+            routeType,
+            localCandidateType: localType,
+            remoteCandidateType: remoteType,
+            selectedPairSummary: summary,
+            updatedAt: Date.now(),
+          };
+        });
+
+        const logKey = `${routeType}:${localType}:${remoteType}:${proto || ''}`;
+        if (lastLoggedRouteRef.current !== logKey) {
+          lastLoggedRouteRef.current = logKey;
+          console.info(
+            `[WebRTC Control] peer=${pc.connectionState} ice=${pc.iceConnectionState} gathering=${pc.iceGatheringState} route=${routeType} pair=${summary}`
+          );
+        }
+      } catch {
+        void 0;
+      }
+    },
+    []
+  );
+
   const closeInputChannel = useCallback(() => {
     inputConnectSeqRef.current += 1;
     if (inputReconnectRef.current) {
@@ -279,6 +400,7 @@ export function useWebRTCStream({
       disconnectGraceTimerRef.current = null;
     }
     inputConnectingRef.current = false;
+    lastLoggedRouteRef.current = null;
     pendingQueueRef.current.length = 0;
 
     if (mouseChannelRef.current) {
@@ -322,9 +444,14 @@ export function useWebRTCStream({
     patchDiagnostics({
       connectionState: 'closed',
       iceConnectionState: 'closed',
+      iceGatheringState: 'complete',
       inputChannelState: 'closed',
       mouseChannelState: 'closed',
       sentCandidates: 0,
+      routeType: 'unknown',
+      localCandidateType: null,
+      remoteCandidateType: null,
+      selectedPairSummary: null,
     });
   }, [handleChannelMessage, patchDiagnostics]);
 
@@ -581,6 +708,10 @@ export function useWebRTCStream({
       hasTurnServer: hasTurnIceServer(resolvedIceServers),
       iceSource: resolvedSource,
       sentCandidates: 0,
+      routeType: 'unknown',
+      localCandidateType: null,
+      remoteCandidateType: null,
+      selectedPairSummary: null,
       lastError: null,
     });
 
@@ -649,10 +780,14 @@ export function useWebRTCStream({
         connectionState: pc.connectionState,
         iceConnectionState: pc.iceConnectionState,
       });
+      console.info(
+        `[WebRTC Control] connectionState=${pc.connectionState} iceConnectionState=${pc.iceConnectionState} iceGatheringState=${pc.iceGatheringState}`
+      );
       if (pc.connectionState === 'connected') {
         clearDisconnectGrace();
         consecutiveFailuresRef.current = 0;
         patchDiagnostics({ lastError: null });
+        void inspectSelectedCandidatePair(pc);
       } else if (pc.connectionState === 'disconnected') {
         startDisconnectGrace();
       } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
@@ -668,10 +803,12 @@ export function useWebRTCStream({
     pc.oniceconnectionstatechange = () => {
       if (!isCurrentSession()) return;
       patchDiagnostics({ iceConnectionState: pc.iceConnectionState });
+      console.info(`[WebRTC Control] iceConnectionState=${pc.iceConnectionState}`);
       if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
         clearDisconnectGrace();
         consecutiveFailuresRef.current = 0;
         patchDiagnostics({ lastError: null });
+        void inspectSelectedCandidatePair(pc);
       } else if (pc.iceConnectionState === 'disconnected') {
         startDisconnectGrace();
       } else if (pc.iceConnectionState === 'failed') {
@@ -682,6 +819,7 @@ export function useWebRTCStream({
     pc.onicegatheringstatechange = () => {
       if (!isCurrentSession()) return;
       patchDiagnostics({ iceGatheringState: pc.iceGatheringState });
+      console.info(`[WebRTC Control] iceGatheringState=${pc.iceGatheringState}`);
     };
 
     pc.ondatachannel = (event) => {
@@ -723,6 +861,7 @@ export function useWebRTCStream({
         mouseChannelState: mdc.readyState,
         lastError: null,
       });
+      void inspectSelectedCandidatePair(pc);
     };
 
     dc.onclose = () => {
@@ -742,6 +881,7 @@ export function useWebRTCStream({
     mdc.onopen = () => {
       if (!isCurrentSession() || mouseChannelRef.current !== mdc) return;
       patchDiagnostics({ mouseChannelState: mdc.readyState });
+      void inspectSelectedCandidatePair(pc);
     };
 
     mdc.onclose = () => {
@@ -811,7 +951,7 @@ export function useWebRTCStream({
       const errMsg = err instanceof Error ? err.message : 'Falha ao conectar controle WebRTC';
       scheduleReconnect(errMsg, 3500);
     }
-  }, [closeInputChannel, handleChannelMessage, patchDiagnostics]);
+  }, [closeInputChannel, handleChannelMessage, inspectSelectedCandidatePair, patchDiagnostics]);
 
   const startVideo = useCallback(async () => {
     if (!enabled) return;
@@ -844,7 +984,7 @@ export function useWebRTCStream({
       }
     }
 
-    const peer = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const peer = new RTCPeerConnection({ iceServers: ICE_SERVERS, iceTransportPolicy: 'all' });
     videoPeerRef.current = peer;
     prevDecodeRef.current = { time: 0, frames: 0 };
     prevJbRef.current = { delay: 0, emitted: 0 };
@@ -1033,6 +1173,9 @@ export function useWebRTCStream({
     }, 1000);
 
     const statsTimer = window.setInterval(async () => {
+      if (inputPeerRef.current) {
+        void inspectSelectedCandidatePair(inputPeerRef.current);
+      }
       const pc = videoPeerRef.current;
       if (!pc) return;
       try {
@@ -1128,7 +1271,7 @@ export function useWebRTCStream({
       window.clearInterval(pingTimer);
       window.clearInterval(statsTimer);
     };
-  }, [enabled]);
+  }, [enabled, inspectSelectedCandidatePair]);
 
   return {
     videoPhase,

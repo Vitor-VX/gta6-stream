@@ -705,7 +705,7 @@ export function StreamPlayer({
                   <div className={styles.hudMetric}>
                     <span className={styles.hudLabel}>Controle Peer / ICE</span>
                     <span className={styles.hudVal} style={{ color: controlPeerColor }}>
-                      {controlDiagnostics.connectionState} / {controlDiagnostics.iceConnectionState}
+                      {controlDiagnostics.connectionState} / {controlDiagnostics.iceConnectionState} ({controlDiagnostics.iceGatheringState})
                     </span>
                   </div>
                   <div className={styles.hudMetric}>
@@ -715,9 +715,26 @@ export function StreamPlayer({
                     </span>
                   </div>
                   <div className={styles.hudMetric}>
-                    <span className={styles.hudLabel}>ICE / Candidatos</span>
-                    <span className={styles.hudVal}>
-                      {controlDiagnostics.iceServersCount} ({controlDiagnostics.hasTurnServer ? 'TURN' : 'STUN'}) · {controlDiagnostics.sentCandidates} env.
+                    <span className={styles.hudLabel}>Rota ICE / Candidatos</span>
+                    <span
+                      className={styles.hudVal}
+                      style={{
+                        color:
+                          controlDiagnostics.routeType === 'direct'
+                            ? 'var(--accent-green)'
+                            : controlDiagnostics.routeType === 'relay'
+                              ? 'var(--accent-gold)'
+                              : undefined,
+                      }}
+                    >
+                      {controlDiagnostics.routeType === 'direct'
+                        ? 'DIRETO'
+                        : controlDiagnostics.routeType === 'relay'
+                          ? 'RELAY'
+                          : 'NEGOCIANDO'}
+                      {controlDiagnostics.selectedPairSummary
+                        ? ` · ${controlDiagnostics.selectedPairSummary}`
+                        : ` · ${controlDiagnostics.sentCandidates} env.`}
                     </span>
                   </div>
                   <div className={styles.hudMetric}>
@@ -827,8 +844,8 @@ export function StreamPlayer({
                 onClick={() => setShowHud((h) => !h)}
                 title={
                   controlDiagnostics.lastError
-                    ? `Erro controle: ${controlDiagnostics.lastError} | Peer: ${controlDiagnostics.connectionState} | ICE: ${controlDiagnostics.iceConnectionState} | Cand: ${controlDiagnostics.sentCandidates}`
-                    : `Peer: ${controlDiagnostics.connectionState} | ICE: ${controlDiagnostics.iceConnectionState} | Cand: ${controlDiagnostics.sentCandidates} | input: ${controlDiagnostics.inputChannelState} | mouse: ${controlDiagnostics.mouseChannelState}`
+                    ? `Erro controle: ${controlDiagnostics.lastError} | Peer: ${controlDiagnostics.connectionState} | ICE: ${controlDiagnostics.iceConnectionState} | Gathering: ${controlDiagnostics.iceGatheringState} | Rota: ${controlDiagnostics.selectedPairSummary || controlDiagnostics.routeType}`
+                    : `Peer: ${controlDiagnostics.connectionState} | ICE: ${controlDiagnostics.iceConnectionState} | Gathering: ${controlDiagnostics.iceGatheringState} | Rota: ${controlDiagnostics.selectedPairSummary || controlDiagnostics.routeType} | Cand: ${controlDiagnostics.sentCandidates}`
                 }
                 aria-label="Diagnóstico ICE e DataChannels do controle"
               >
@@ -844,7 +861,11 @@ export function StreamPlayer({
                   }}
                 />
                 <span>
-                  {`Peer ${controlDiagnostics.connectionState} · ICE ${controlDiagnostics.iceConnectionState} · ${controlDiagnostics.sentCandidates}c`}
+                  {controlDiagnostics.routeType === 'direct'
+                    ? `Direto (${controlDiagnostics.localCandidateType || 'host'}) · ICE ${controlDiagnostics.iceConnectionState}`
+                    : controlDiagnostics.routeType === 'relay'
+                      ? `TURN Relay · ICE ${controlDiagnostics.iceConnectionState}`
+                      : `Peer ${controlDiagnostics.connectionState} · ICE ${controlDiagnostics.iceConnectionState} · ${controlDiagnostics.sentCandidates}c`}
                 </span>
               </button>
 
