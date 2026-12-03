@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   Clock,
   Crown,
-  Gauge,
   ListOrdered,
   Loader2,
   MessageSquare,
@@ -12,7 +11,6 @@ import {
   Ticket,
   Trophy,
   Users,
-  Wifi,
   X,
 } from 'lucide-react';
 import type { PublicUser } from '../shared/types';
@@ -62,15 +60,6 @@ export default function App() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [mobileTab, setMobileTab] = useState<SidebarTab>('chat');
   const [turnAudioBlocked, setTurnAudioBlocked] = useState(false);
-  const [streamMetrics, setStreamMetrics] = useState<{
-    fps: number;
-    pingMs: number;
-    packetLossPct: number;
-  }>({
-    fps: 0,
-    pingMs: 0,
-    packetLossPct: 0,
-  });
 
   const prevGracePlayerRef = useRef<string | null>(null);
 
@@ -368,19 +357,6 @@ export default function App() {
     );
   };
 
-  const handleMetricsUpdate = useCallback(
-    (metrics: { fps: number; pingMs: number; packetLossPct: number }) => {
-      setStreamMetrics((prev) =>
-        prev.fps === metrics.fps &&
-        prev.pingMs === metrics.pingMs &&
-        prev.packetLossPct === metrics.packetLossPct
-          ? prev
-          : metrics
-      );
-    },
-    []
-  );
-
   if (route.name === 'play') {
     return (
       <ControlPlayGuard
@@ -478,7 +454,6 @@ export default function App() {
               void soundEngine.playTurnReadyCue();
             }}
             adSettings={state?.adSettings}
-            onMetricsUpdate={handleMetricsUpdate}
           />
 
           <section className={styles.mobileQuickStrip} aria-label="Resumo rápido da partida">
@@ -494,20 +469,6 @@ export default function App() {
               </div>
 
               <div className={`${styles.quickMetrics} tabular`}>
-                <span className={styles.quickMetricItem}>
-                  <Gauge size={12} color="var(--accent-green)" />
-                  <span>{streamMetrics.fps > 0 ? `${streamMetrics.fps} FPS` : '-- FPS'}</span>
-                </span>
-                <span className={styles.quickMetricItem}>
-                  <Wifi size={12} color="var(--accent-gold)" />
-                  <span>{streamMetrics.pingMs > 0 ? `${streamMetrics.pingMs}ms` : '--ms'}</span>
-                </span>
-                {streamMetrics.packetLossPct >= 1.5 && (
-                  <span className={styles.quickLossWarn}>
-                    <AlertTriangle size={12} />
-                    <span>{streamMetrics.packetLossPct.toFixed(1)}%</span>
-                  </span>
-                )}
                 <span className={styles.quickTimer}>
                   <Clock size={12} />
                   <span>{session?.phase === 'idle' ? '--:--' : formatCountdown(remainingSec)}</span>

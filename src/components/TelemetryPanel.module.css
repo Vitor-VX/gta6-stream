@@ -28,6 +28,48 @@
   font-weight: 600;
 }
 
+.perfStrip {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 11px;
+  border-radius: var(--radius-sm);
+  background-color: rgba(7, 7, 9, 0.9);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.perfItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.perfDivider {
+  width: 1px;
+  height: 12px;
+  background-color: var(--border-strong);
+}
+
+.diagWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.diagDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background-color: var(--accent-gold);
+}
+
 @media (max-width: 768px) {
   .hudPanel {
     grid-template-columns: repeat(2, minmax(110px, auto));

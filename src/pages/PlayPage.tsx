@@ -13,7 +13,8 @@ import {
 } from 'lucide-react';
 import type { PublicUser, ServerStateSnapshot } from '../../shared/types';
 import { MobileGamepad } from '../components/MobileGamepad';
-import { TelemetryPanel } from '../components/TelemetryPanel';
+import { LivePerfStrip, TelemetryPanel } from '../components/TelemetryPanel';
+import { WhepVideoSurface } from '../components/WhepVideoSurface';
 import { useStreamSocket, type ControlResetInfo } from '../hooks/useStreamSocket';
 import { useWebRTCStream } from '../hooks/useWebRTCStream';
 import { apiRequest, clearControlSessionAuth } from '../utils/api';
@@ -80,8 +81,8 @@ export function PlayPage({
   const {
     videoPhase,
     inputPhase,
-    controlDiagnostics,
-    telemetry,
+    telemetryRef,
+    controlDiagnosticsRef,
     closeInputChannel,
     queueMouseDelta,
     setKeyHeld,
@@ -234,8 +235,8 @@ export function PlayPage({
       setIsFullscreen(Boolean(document.fullscreenElement));
     };
 
-    window.addEventListener('resize', onResize);
-    window.addEventListener('orientationchange', onResize);
+    window.addEventListener('resize', onResize, { passive: true });
+    window.addEventListener('orientationchange', onResize, { passive: true });
     document.addEventListener('fullscreenchange', onFsChange);
 
     return () => {
@@ -352,7 +353,6 @@ export function PlayPage({
 
     const handleTouchStart = (event: TouchEvent) => {
       if (endedRef.current) return;
-      event.preventDefault();
       const touch = event.changedTouches[0];
       if (touch) {
         lastTouchPosRef.current = { id: touch.identifier, x: touch.clientX, y: touch.clientY };
@@ -363,9 +363,7 @@ export function PlayPage({
     };
 
     const handleTouchMove = (event: TouchEvent) => {
-      if (endedRef.current) return;
-      event.preventDefault();
-      if (inputModeRef.current !== 'kbm') return;
+      if (endedRef.current || inputModeRef.current !== 'kbm') return;
       for (let i = 0; i < event.changedTouches.length; i += 1) {
         const touch = event.changedTouches[i];
         if (touch.identifier === lastTouchPosRef.current.id) {
@@ -387,6 +385,8 @@ export function PlayPage({
         }
       }
     };
+
+    const handleWheel = () => {};
 
     const handleContextMenu = (event: MouseEvent) => {
       event.preventDefault();
@@ -426,14 +426,15 @@ export function PlayPage({
       inputActionsRef.current.releaseAll();
     };
 
-    layer.addEventListener('pointerrawupdate', handleRawPointer);
-    layer.addEventListener('mousemove', handleMouseMove);
+    layer.addEventListener('pointerrawupdate', handleRawPointer, { passive: true });
+    layer.addEventListener('mousemove', handleMouseMove, { passive: true });
     layer.addEventListener('mousedown', handleMouseDown);
     layer.addEventListener('mouseleave', handleMouseLeave);
-    layer.addEventListener('touchstart', handleTouchStart, { passive: false });
-    layer.addEventListener('touchmove', handleTouchMove, { passive: false });
-    layer.addEventListener('touchend', handleTouchEnd, { passive: false });
-    layer.addEventListener('touchcancel', handleTouchEnd, { passive: false });
+    layer.addEventListener('touchstart', handleTouchStart, { passive: true });
+    layer.addEventListener('touchmove', handleTouchMove, { passive: true });
+    layer.addEventListener('touchend', handleTouchEnd, { passive: true });
+    layer.addEventListener('touchcancel', handleTouchEnd, { passive: true });
+    layer.addEventListener('wheel', handleWheel, { passive: true });
     layer.addEventListener('contextmenu', handleContextMenu);
     layer.addEventListener('click', handleLayerClick);
     document.addEventListener('keydown', handleKeyDown, true);
@@ -451,6 +452,7 @@ export function PlayPage({
       layer.removeEventListener('touchmove', handleTouchMove);
       layer.removeEventListener('touchend', handleTouchEnd);
       layer.removeEventListener('touchcancel', handleTouchEnd);
+      layer.removeEventListener('wheel', handleWheel);
       layer.removeEventListener('contextmenu', handleContextMenu);
       layer.removeEventListener('click', handleLayerClick);
       document.removeEventListener('keydown', handleKeyDown, true);
@@ -512,9 +514,6 @@ export function PlayPage({
   const showCenterHint =
     !endedMessage &&
     ((inputMode === 'kbm' && !pointerLocked) || (inputMode === 'mobile' && !mobileHintDismissed));
-
-  const liveFps = Math.round(telemetry.actualFps || 0);
-  const livePingMs = Math.round(telemetry.inputRttMs || telemetry.pongRttMs || telemetry.rttMs || 0);
 
   return (
     <div ref={shellRef} className={styles.playShell}>
@@ -616,14 +615,7 @@ export function PlayPage({
       </header>
 
       <div className={styles.stageWrap}>
-        <video
-          ref={videoRef}
-          className={styles.videoEl}
-          playsInline
-          autoPlay
-          disablePictureInPicture
-          muted={muted}
-        />
+        <WhepVideoSurface videoRef={videoRef} className={styles.videoEl} />
 
         <div ref={focusLayerRef} className={styles.focusLayer} />
 
@@ -643,12 +635,11 @@ export function PlayPage({
 
         {telemetryEnabled && !endedMessage && (
           <div className={styles.telemetryBox}>
-            <div className={styles.telemetryStrip} aria-label="Resumo de FPS e Ping">
-              <span>{liveFps > 0 ? `${liveFps} FPS` : '-- FPS'}</span>
-              <span>{livePingMs > 0 ? `${livePingMs} ms` : '-- ms'}</span>
-              <span>Perda {(telemetry.packetLossPct || 0).toFixed(1)}%</span>
-            </div>
-            <TelemetryPanel telemetry={telemetry} controlDiagnostics={controlDiagnostics} />
+            <LivePerfStrip telemetryRef={telemetryRef} />
+            <TelemetryPanel
+              telemetryRef={telemetryRef}
+              controlDiagnosticsRef={controlDiagnosticsRef}
+            />
           </div>
         )}
 

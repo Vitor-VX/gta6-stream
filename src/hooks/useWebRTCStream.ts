@@ -102,8 +102,15 @@ function applyLowBufferHint(pc: RTCPeerConnection | null): void {
   if (!pc || typeof pc.getReceivers !== 'function') return;
   for (const receiver of pc.getReceivers()) {
     try {
-      if ('jitterBufferTarget' in receiver) {
-        (receiver as RTCRtpReceiver & { jitterBufferTarget?: number }).jitterBufferTarget = 0;
+      const r = receiver as RTCRtpReceiver & {
+        jitterBufferTarget?: number | null;
+        playoutDelayHint?: number;
+      };
+      if ('jitterBufferTarget' in r) {
+        r.jitterBufferTarget = 30;
+      }
+      if ('playoutDelayHint' in r) {
+        r.playoutDelayHint = 0.03;
       }
     } catch {
       // ignore unsupported browser property
@@ -134,7 +141,8 @@ export function useWebRTCStream({
   const [videoPhase, setVideoPhase] = useState<VideoPhase>('idle');
   const [inputPhase, setInputPhase] = useState<InputPhase>('disconnected');
   const [statusDetail, setStatusDetail] = useState<string>('Procurando sinal da transmissão...');
-  const [telemetry, setTelemetry] = useState<PipelineTelemetry>({
+
+  const telemetryRef = useRef<PipelineTelemetry>({
     captureMs: 0,
     maxCaptureMs: 0,
     pipeMs: 0,
@@ -158,7 +166,7 @@ export function useWebRTCStream({
     totalPipelineMs: 0,
   });
 
-  const [controlDiagnostics, setControlDiagnostics] = useState<ControlDiagnostics>({
+  const controlDiagnosticsRef = useRef<ControlDiagnostics>({
     connectionState: 'new',
     iceConnectionState: 'new',
     iceGatheringState: 'new',
@@ -201,12 +209,9 @@ export function useWebRTCStream({
   const pendingMouseDyRef = useRef(0);
   const mouseBufRef = useRef(new DataView(new ArrayBuffer(13)));
 
-  // Telemetry accumulators
   const prevDecodeRef = useRef({ time: 0, frames: 0 });
   const prevJbRef = useRef({ delay: 0, emitted: 0 });
   const prevPacketsRef = useRef({ lost: 0, received: 0, smoothedPct: 0 });
-  const telemetryRef = useRef<PipelineTelemetry>(telemetry);
-  telemetryRef.current = telemetry;
 
   const canSendInputRef = useRef(false);
   canSendInputRef.current = Boolean(enabled && canControl && controlEnabled);
@@ -228,14 +233,11 @@ export function useWebRTCStream({
 
       const rtt = performance.now() - refTs;
       if (msg.type === 'pong') {
-        setTelemetry((prev) => ({ ...prev, pongRttMs: rtt }));
+        telemetryRef.current.pongRttMs = rtt;
       } else if (msg.type === 'input_ack') {
-        setTelemetry((prev) => ({
-          ...prev,
-          inputRttMs: rtt,
-          bridgeMs: Number(msg.bridgeMs ?? 0),
-          dcMs: Number(msg.dcMs ?? msg.wsMs ?? 0),
-        }));
+        telemetryRef.current.inputRttMs = rtt;
+        telemetryRef.current.bridgeMs = Number(msg.bridgeMs ?? 0);
+        telemetryRef.current.dcMs = Number(msg.dcMs ?? msg.wsMs ?? 0);
       }
     } catch {
       // ignore non-telemetry packets
@@ -276,11 +278,7 @@ export function useWebRTCStream({
   }, []);
 
   const patchDiagnostics = useCallback((patch: Partial<ControlDiagnostics>) => {
-    setControlDiagnostics((prev) => ({
-      ...prev,
-      ...patch,
-      updatedAt: Date.now(),
-    }));
+    Object.assign(controlDiagnosticsRef.current, patch, { updatedAt: Date.now() });
   }, []);
 
   const inspectSelectedCandidatePair = useCallback(
@@ -362,23 +360,12 @@ export function useWebRTCStream({
             : '';
         const summary = `${localType || '?'} <-> ${remoteType || '?'}${proto ? ` (${proto})` : ''}${rttSuffix}`;
 
-        setControlDiagnostics((prev) => {
-          if (
-            prev.routeType === routeType &&
-            prev.localCandidateType === localType &&
-            prev.remoteCandidateType === remoteType &&
-            prev.selectedPairSummary === summary
-          ) {
-            return prev;
-          }
-          return {
-            ...prev,
-            routeType,
-            localCandidateType: localType,
-            remoteCandidateType: remoteType,
-            selectedPairSummary: summary,
-            updatedAt: Date.now(),
-          };
+        Object.assign(controlDiagnosticsRef.current, {
+          routeType,
+          localCandidateType: localType,
+          remoteCandidateType: remoteType,
+          selectedPairSummary: summary,
+          updatedAt: Date.now(),
         });
 
         const logKey = `${routeType}:${localType}:${remoteType}:${proto || ''}`;
@@ -1028,15 +1015,24 @@ export function useWebRTCStream({
     const videoEl = videoRef.current;
     if (videoEl) {
       if ('playoutDelayHint' in videoEl) {
-        (videoEl as HTMLVideoElement & { playoutDelayHint?: number }).playoutDelayHint = 0;
+        (videoEl as HTMLVideoElement & { playoutDelayHint?: number }).playoutDelayHint = 0.03;
       }
       videoEl.srcObject = stream;
     }
 
     peer.ontrack = (event) => {
-      if (event.receiver && 'jitterBufferTarget' in event.receiver) {
+      if (event.receiver) {
         try {
-          (event.receiver as RTCRtpReceiver & { jitterBufferTarget?: number }).jitterBufferTarget = 0;
+          const r = event.receiver as RTCRtpReceiver & {
+            jitterBufferTarget?: number | null;
+            playoutDelayHint?: number;
+          };
+          if ('jitterBufferTarget' in r) {
+            r.jitterBufferTarget = 30;
+          }
+          if ('playoutDelayHint' in r) {
+            r.playoutDelayHint = 0.03;
+          }
         } catch {
           // ignore
         }
@@ -1148,11 +1144,11 @@ export function useWebRTCStream({
       if (!active) return;
       if (metadata.expectedDisplayTime && metadata.presentationTime) {
         const diff = Math.max(0, metadata.expectedDisplayTime - metadata.presentationTime);
-        setTelemetry((prev) => ({
-          ...prev,
-          renderDelayMs: diff,
-          maxRenderDelayMs: Math.max(prev.maxRenderDelayMs, diff),
-        }));
+        telemetryRef.current.renderDelayMs = diff;
+        telemetryRef.current.maxRenderDelayMs = Math.max(
+          telemetryRef.current.maxRenderDelayMs,
+          diff
+        );
       }
       cbId = videoEl.requestVideoFrameCallback(onFrame);
     };
@@ -1174,15 +1170,12 @@ export function useWebRTCStream({
         const res = await fetch('/api/metrics');
         if (!res.ok) return;
         const m = (await res.json()) as StreamMetricsSnapshot;
-        setTelemetry((prev) => ({
-          ...prev,
-          captureMs: m.captureMs ?? 0,
-          maxCaptureMs: m.maxCaptureMs ?? 0,
-          pipeMs: m.pipeWriteMs ?? 0,
-          encodeMs: m.estEncodeMs ?? 0,
-          ffmpegSpeed: m.ffmpegSpeed ?? '--',
-          actualFps: m.actualFps ?? 0,
-        }));
+        telemetryRef.current.captureMs = m.captureMs ?? 0;
+        telemetryRef.current.maxCaptureMs = m.maxCaptureMs ?? 0;
+        telemetryRef.current.pipeMs = m.pipeWriteMs ?? 0;
+        telemetryRef.current.encodeMs = m.estEncodeMs ?? 0;
+        telemetryRef.current.ffmpegSpeed = m.ffmpegSpeed ?? '--';
+        telemetryRef.current.actualFps = m.actualFps ?? 0;
       } catch {
         // ignore transient metrics error
       }
@@ -1252,7 +1245,6 @@ export function useWebRTCStream({
           }
         });
 
-        // Calculate instantaneous rolling packet loss % over current 500ms interval
         const dLost = Math.max(0, nextLost - prevPacketsRef.current.lost);
         const dRecv = Math.max(0, nextReceived - prevPacketsRef.current.received);
         const intervalTotal = dLost + dRecv;
@@ -1277,22 +1269,19 @@ export function useWebRTCStream({
           nextJb +
           telemetryRef.current.renderDelayMs;
 
-        setTelemetry((prev) => ({
-          ...prev,
-          rttMs: nextRtt,
-          jitterMs: nextJitter,
-          packetsLost: nextLost,
-          packetsReceived: nextReceived,
-          packetLossPct: Number(prevPacketsRef.current.smoothedPct.toFixed(1)),
-          decodeMs: nextDecode,
-          jitterBufferMs: nextJb,
-          maxJitterBufferMs: nextMaxJb,
-          totalPipelineMs: totalPipeline,
-        }));
+        telemetryRef.current.rttMs = nextRtt;
+        telemetryRef.current.jitterMs = nextJitter;
+        telemetryRef.current.packetsLost = nextLost;
+        telemetryRef.current.packetsReceived = nextReceived;
+        telemetryRef.current.packetLossPct = Number(prevPacketsRef.current.smoothedPct.toFixed(1));
+        telemetryRef.current.decodeMs = nextDecode;
+        telemetryRef.current.jitterBufferMs = nextJb;
+        telemetryRef.current.maxJitterBufferMs = nextMaxJb;
+        telemetryRef.current.totalPipelineMs = totalPipeline;
       } catch {
         // ignore stats error
       }
-    }, 500);
+    }, 1000);
 
     return () => {
       window.clearInterval(metricsTimer);
@@ -1304,9 +1293,9 @@ export function useWebRTCStream({
   return {
     videoPhase,
     inputPhase,
-    controlDiagnostics,
+    telemetryRef,
+    controlDiagnosticsRef,
     statusDetail,
-    telemetry,
     reconnectVideo: startVideo,
     connectInputPeer,
     closeInputChannel,

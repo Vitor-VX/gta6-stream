@@ -1,11 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Activity,
-  AlertTriangle,
   Bell,
   Eye,
   Gamepad2,
-  Gauge,
   Keyboard,
   Loader2,
   Lock,
@@ -19,13 +17,13 @@ import {
   Unplug,
   Volume2,
   VolumeX,
-  Wifi,
 } from 'lucide-react';
 import type { AdSettings, SessionPhase } from '../../shared/types';
 import { useWebRTCStream } from '../hooks/useWebRTCStream';
 import { soundEngine } from '../utils/soundEngine';
 import { MobileGamepad } from './MobileGamepad';
-import { TelemetryPanel } from './TelemetryPanel';
+import { ControlDiagBadge, LivePerfStrip, TelemetryPanel } from './TelemetryPanel';
+import { WhepVideoSurface } from './WhepVideoSurface';
 import styles from './StreamPlayer.module.css';
 
 interface StreamPlayerProps {
@@ -39,7 +37,6 @@ interface StreamPlayerProps {
   turnAudioBlocked?: boolean;
   onUnlockTurnAudio?: () => void;
   adSettings?: AdSettings;
-  onMetricsUpdate?: (metrics: { fps: number; pingMs: number; packetLossPct: number }) => void;
 }
 
 type InputMode = 'kbm' | 'mobile';
@@ -58,7 +55,6 @@ export function StreamPlayer({
   turnAudioBlocked = false,
   onUnlockTurnAudio,
   adSettings,
-  onMetricsUpdate,
 }: StreamPlayerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -179,9 +175,9 @@ export function StreamPlayer({
   const {
     videoPhase,
     inputPhase,
-    controlDiagnostics,
+    telemetryRef,
+    controlDiagnosticsRef,
     statusDetail,
-    telemetry,
     reconnectVideo,
     connectInputPeer,
     closeInputChannel,
@@ -198,15 +194,6 @@ export function StreamPlayer({
     telemetryEnabled: showHud,
     videoRef,
   });
-
-  const liveFps = Math.round(telemetry.actualFps || 0);
-  const livePingMs = Math.round(telemetry.inputRttMs || telemetry.pongRttMs || telemetry.rttMs || 0);
-  const lossPctNum = telemetry.packetLossPct || 0;
-  const hasPacketLossAlert = lossPctNum >= 1.5;
-
-  useEffect(() => {
-    onMetricsUpdate?.({ fps: liveFps, pingMs: livePingMs, packetLossPct: lossPctNum });
-  }, [liveFps, livePingMs, lossPctNum, onMetricsUpdate]);
 
   useEffect(() => {
     if (!canControl || !controlEnabled) {
@@ -388,10 +375,13 @@ export function StreamPlayer({
       controlActionsRef.current.releaseAll();
     };
 
-    layer.addEventListener('pointerrawupdate', handleRawPointer);
-    layer.addEventListener('mousemove', handleMouseMove);
+    const handleWheel = () => {};
+
+    layer.addEventListener('pointerrawupdate', handleRawPointer, { passive: true });
+    layer.addEventListener('mousemove', handleMouseMove, { passive: true });
     layer.addEventListener('mousedown', handleMouseDown);
     layer.addEventListener('mouseleave', handleMouseLeave);
+    layer.addEventListener('wheel', handleWheel, { passive: true });
     layer.addEventListener('contextmenu', handleContextMenu);
     layer.addEventListener('click', handleLayerClick);
     document.addEventListener('keydown', handleKeyDown, true);
@@ -406,6 +396,7 @@ export function StreamPlayer({
       layer.removeEventListener('mousemove', handleMouseMove);
       layer.removeEventListener('mousedown', handleMouseDown);
       layer.removeEventListener('mouseleave', handleMouseLeave);
+      layer.removeEventListener('wheel', handleWheel);
       layer.removeEventListener('contextmenu', handleContextMenu);
       layer.removeEventListener('click', handleLayerClick);
       document.removeEventListener('keydown', handleKeyDown, true);
@@ -450,36 +441,6 @@ export function StreamPlayer({
     }
   };
 
-  const fpsColorClass =
-    liveFps <= 0
-      ? styles.metricNeutral
-      : liveFps >= 50
-        ? styles.metricGood
-        : liveFps >= 28
-          ? styles.metricWarn
-          : styles.metricBad;
-
-  const pingColorClass =
-    livePingMs <= 0
-      ? styles.metricNeutral
-      : livePingMs <= 65
-        ? styles.metricGood
-        : livePingMs <= 140
-          ? styles.metricWarn
-          : styles.metricBad;
-
-  const controlPeerHealthy =
-    controlDiagnostics.connectionState === 'connected' &&
-    (controlDiagnostics.iceConnectionState === 'connected' ||
-      controlDiagnostics.iceConnectionState === 'completed');
-  const controlPeerFailed =
-    controlDiagnostics.connectionState === 'failed' ||
-    controlDiagnostics.iceConnectionState === 'failed' ||
-    controlDiagnostics.iceConnectionState === 'disconnected';
-  const controlChannelsOpen =
-    controlDiagnostics.inputChannelState === 'open' &&
-    controlDiagnostics.mouseChannelState === 'open';
-
   const showCenterHint =
     adCompleted &&
     canControl &&
@@ -493,14 +454,7 @@ export function StreamPlayer({
   return (
     <section className={styles.playerShell} ref={containerRef} aria-label="Transmissão GTA VI">
       <div className={styles.viewport}>
-        <video
-          ref={videoRef}
-          className={styles.videoEl}
-          playsInline
-          autoPlay
-          disablePictureInPicture
-          muted={muted}
-        />
+        <WhepVideoSurface videoRef={videoRef} className={styles.videoEl} />
 
         <div
           ref={focusLayerRef}
@@ -657,39 +611,17 @@ export function StreamPlayer({
           />
         )}
 
-        {/* Minimalist HUD: ONLY FPS, Ping and Packet Loss alert (hidden automatically in fullscreen) */}
-        {adCompleted && (
+        {adCompleted && showHud && (
           <div className={styles.topOverlay}>
             <div className={styles.topLeftGroup}>
               <div className={styles.hudTopRow}>
-                <div className={styles.perfStrip} aria-label="Indicadores de FPS, Ping e Perda de Pacotes">
-                  <span className={`${styles.perfItem} ${fpsColorClass} tabular`}>
-                    <Gauge size={13} />
-                    <span>{liveFps > 0 ? `${liveFps} FPS` : '-- FPS'}</span>
-                  </span>
-                  <span className={styles.perfDivider} aria-hidden="true" />
-                  <span className={`${styles.perfItem} ${pingColorClass} tabular`}>
-                    <Wifi size={13} />
-                    <span>{livePingMs > 0 ? `${livePingMs} ms` : '-- ms'}</span>
-                  </span>
-                  {hasPacketLossAlert && (
-                    <>
-                      <span className={styles.perfDivider} aria-hidden="true" />
-                      <span
-                        className={`${styles.perfItem} ${styles.packetLossWarn} tabular`}
-                        title="Sua internet está sofrendo perda de pacotes"
-                      >
-                        <AlertTriangle size={13} />
-                        <span>Perda {lossPctNum.toFixed(1)}%</span>
-                      </span>
-                    </>
-                  )}
-                </div>
+                <LivePerfStrip telemetryRef={telemetryRef} />
               </div>
 
-              {showHud && (
-                <TelemetryPanel telemetry={telemetry} controlDiagnostics={controlDiagnostics} />
-              )}
+              <TelemetryPanel
+                telemetryRef={telemetryRef}
+                controlDiagnosticsRef={controlDiagnosticsRef}
+              />
             </div>
           </div>
         )}
@@ -783,31 +715,9 @@ export function StreamPlayer({
                 type="button"
                 className={`${styles.iconBtn} ${styles.controlDiagBtn} tabular`}
                 onClick={() => setShowHud((h) => !h)}
-                title={
-                  controlDiagnostics.lastError
-                    ? `Erro controle: ${controlDiagnostics.lastError} | Peer: ${controlDiagnostics.connectionState} | ICE: ${controlDiagnostics.iceConnectionState} | Gathering: ${controlDiagnostics.iceGatheringState} | Rota: ${controlDiagnostics.selectedPairSummary || controlDiagnostics.routeType}`
-                    : `Peer: ${controlDiagnostics.connectionState} | ICE: ${controlDiagnostics.iceConnectionState} | Gathering: ${controlDiagnostics.iceGatheringState} | Rota: ${controlDiagnostics.selectedPairSummary || controlDiagnostics.routeType} | Cand: ${controlDiagnostics.sentCandidates}`
-                }
                 aria-label="Diagnóstico ICE e DataChannels do controle"
               >
-                <span
-                  className={styles.controlDiagDot}
-                  style={{
-                    backgroundColor:
-                      controlPeerHealthy && controlChannelsOpen
-                        ? 'var(--accent-green)'
-                        : controlPeerFailed || controlDiagnostics.lastError
-                          ? 'var(--accent-red)'
-                          : 'var(--accent-gold)',
-                  }}
-                />
-                <span>
-                  {controlDiagnostics.routeType === 'direct'
-                    ? `Direto (${controlDiagnostics.localCandidateType || 'host'}) · ICE ${controlDiagnostics.iceConnectionState}`
-                    : controlDiagnostics.routeType === 'relay'
-                      ? `TURN Relay · ICE ${controlDiagnostics.iceConnectionState}`
-                      : `Peer ${controlDiagnostics.connectionState} · ICE ${controlDiagnostics.iceConnectionState} · ${controlDiagnostics.sentCandidates}c`}
-                </span>
+                <ControlDiagBadge controlDiagnosticsRef={controlDiagnosticsRef} />
               </button>
 
               <button
