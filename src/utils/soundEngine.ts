@@ -13,19 +13,23 @@ class SoundEngine {
     );
   }
 
-  unlock(): void {
-    if (typeof window === 'undefined') return;
+  async unlock(): Promise<boolean> {
+    if (typeof window === 'undefined') return false;
     const AudioCtx = this.getAudioContextClass();
-    if (!AudioCtx) return;
+    if (!AudioCtx) return false;
 
     if (!this.ctx) {
       this.ctx = new AudioCtx();
     }
     if (this.ctx.state === 'suspended') {
-      void this.ctx.resume().catch(() => undefined);
+      try {
+        await this.ctx.resume();
+      } catch {
+        return false;
+      }
     }
 
-    if (!this.unlocked) {
+    if (!this.unlocked && this.ctx.state === 'running') {
       try {
         const buffer = this.ctx.createBuffer(1, 1, 22050);
         const source = this.ctx.createBufferSource();
@@ -34,9 +38,10 @@ class SoundEngine {
         source.start(0);
         this.unlocked = true;
       } catch {
-        // ignore unlock errors
+        return false;
       }
     }
+    return this.ctx.state === 'running';
   }
 
   private async ensureReadyContext(): Promise<AudioContext | null> {
@@ -65,25 +70,67 @@ class SoundEngine {
     this.volume = Math.max(0, Math.min(1, vol));
   }
 
-  playTurnReadyCue(): void {
-    void this.ensureReadyContext().then((ctx) => {
-      if (!ctx) return;
-      const now = ctx.currentTime + 0.01;
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(this.volume * 0.42, now + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
-      gain.connect(ctx.destination);
+  async playTurnReadyCue(): Promise<boolean> {
+    const ctx = await this.ensureReadyContext();
+    if (!ctx) return false;
+    const now = ctx.currentTime + 0.01;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(this.volume * 0.42, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
+    gain.connect(ctx.destination);
 
-      [587.33, 783.99, 1046.5].forEach((freq, idx) => {
-        const osc = ctx.createOscillator();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(freq, now + idx * 0.11);
-        osc.connect(gain);
-        osc.start(now + idx * 0.11);
-        osc.stop(now + idx * 0.11 + 0.24);
-      });
+    [587.33, 783.99, 1046.5].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+      osc.connect(gain);
+      osc.start(now + idx * 0.11);
+      osc.stop(now + idx * 0.11 + 0.24);
     });
+    return true;
+  }
+
+  async playTurnClaimedCue(): Promise<boolean> {
+    const ctx = await this.ensureReadyContext();
+    if (!ctx) return false;
+    const now = ctx.currentTime + 0.01;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(this.volume * 0.36, now + 0.018);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+    gain.connect(ctx.destination);
+
+    [659.25, 987.77].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.085);
+      osc.connect(gain);
+      osc.start(now + idx * 0.085);
+      osc.stop(now + idx * 0.085 + 0.2);
+    });
+    return true;
+  }
+
+  async playTurnEndedCue(): Promise<boolean> {
+    const ctx = await this.ensureReadyContext();
+    if (!ctx) return false;
+    const now = ctx.currentTime + 0.01;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(this.volume * 0.34, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.54);
+    gain.connect(ctx.destination);
+
+    [523.25, 392.0].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+      osc.connect(gain);
+      osc.start(now + idx * 0.14);
+      osc.stop(now + idx * 0.14 + 0.26);
+    });
+    return true;
   }
 
   playJoinQueueCue(): void {

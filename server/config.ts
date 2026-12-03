@@ -30,6 +30,7 @@ export const config = {
   challengeSecret: runtimeChallengeSecret,
   allowedOriginsRaw: process.env.ALLOWED_ORIGINS?.trim() || '',
   webrtcOrigin: process.env.WEBRTC_ORIGIN?.trim() || 'https://trediogold.online',
+  wssOrigin: process.env.WSS_ORIGIN?.trim() || 'https://trediogold.online',
   whepPath: process.env.WHEP_PATH?.trim() || '/cs2/whep',
   queueRules: {
     freeTurnSeconds: 180, // 3 min padrão fila gratuita

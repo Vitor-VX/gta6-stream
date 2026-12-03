@@ -25,6 +25,7 @@ import {
   createChallengePayload,
   extractBearerToken,
   gateVerifySchema,
+  iceCandidateSchema,
   joinQueueSchema,
   loginSchema,
   registerSchema,
@@ -707,6 +708,7 @@ export function createApiRouter(): Router {
     res.json({
       ok: true,
       controlToken: result.controlToken,
+      sessionId: result.sessionId,
       state: await engine.getSnapshot(),
     });
   });
@@ -722,6 +724,40 @@ export function createApiRouter(): Router {
       return;
     }
     res.json({ controlToken });
+  });
+
+  router.post('/api/control/verify', requireAuth, async (req: AuthenticatedRequest, res) => {
+    if (!req.user) return;
+    const controlToken =
+      (typeof req.headers['x-control-token'] === 'string' && req.headers['x-control-token'].trim()) ||
+      (typeof req.body?.controlToken === 'string' && req.body.controlToken.trim()) ||
+      undefined;
+    const sessionId =
+      typeof req.body?.sessionId === 'string' && req.body.sessionId.trim()
+        ? req.body.sessionId.trim()
+        : undefined;
+
+    const check = await engine.verifyControlSession(
+      req.user.sub,
+      req.user.username,
+      controlToken,
+      sessionId
+    );
+    if (!check.authorized || !check.controlToken || !check.sessionId) {
+      res.status(403).json({
+        authorized: false,
+        error: check.reason || 'Sessão de controle inválida ou encerrada.',
+      });
+      return;
+    }
+
+    res.json({
+      authorized: true,
+      controlToken: check.controlToken,
+      sessionId: check.sessionId,
+      phaseEndsAt: check.phaseEndsAt ?? null,
+      state: await engine.getSnapshot(),
+    });
   });
 
   router.post('/api/payments/checkout', requireAuth, actionRateLimiter, async (req: AuthenticatedRequest, res) => {
@@ -824,25 +860,57 @@ export function createApiRouter(): Router {
   });
 
   // WebRTC / WHEP endpoints
+  const normalizeServerIceList = (raw: unknown): RTCIceServer[] => {
+    if (!Array.isArray(raw)) return [];
+    const normalized: RTCIceServer[] = [];
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue;
+      const record = item as Record<string, unknown>;
+      const rawUrls = record.urls ?? record.Urls;
+      let urls: string | string[] | null = null;
+      if (typeof rawUrls === 'string' && rawUrls.trim()) {
+        urls = rawUrls.trim();
+      } else if (Array.isArray(rawUrls)) {
+        const valid = rawUrls
+          .filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+          .map((u) => u.trim());
+        if (valid.length > 0) urls = valid;
+      }
+      if (!urls) continue;
+      const entry: RTCIceServer = { urls };
+      const username = record.username ?? record.Username;
+      const credential = record.credential ?? record.Credential;
+      if (typeof username === 'string' && username.length > 0) {
+        entry.username = username;
+      }
+      if (typeof credential === 'string' && credential.length > 0) {
+        entry.credential = credential;
+      }
+      normalized.push(entry);
+    }
+    return normalized;
+  };
+
   router.get('/api/ice-servers', async (_req, res) => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 4000);
     try {
-      const upstream = await fetch(`${config.webrtcOrigin}/api/ice-servers`, {
+      const upstream = await fetch(`${config.wssOrigin}/api/ice-servers`, {
         method: 'GET',
         signal: controller.signal,
       });
       clearTimeout(timeout);
       if (upstream.ok) {
         const payload = (await upstream.json().catch(() => null)) as
-          | RTCIceServer[]
-          | { iceServers?: RTCIceServer[] }
+          | unknown[]
+          | { iceServers?: unknown[] }
           | null;
-        const list = Array.isArray(payload)
+        const rawList = Array.isArray(payload)
           ? payload
           : Array.isArray(payload?.iceServers)
             ? payload.iceServers
             : [];
+        const list = normalizeServerIceList(rawList);
         if (list.length > 0) {
           res.json({ ok: true, source: 'upstream', iceServers: list });
           return;
@@ -856,8 +924,7 @@ export function createApiRouter(): Router {
       ok: true,
       source: 'stun_fallback',
       iceServers: [
-        { urls: 'stun:stun.cloudflare.com:3478' },
-        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] },
       ],
     });
   });
@@ -898,7 +965,7 @@ export function createApiRouter(): Router {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 5000);
       try {
-        const upstream = await fetch(`${config.webrtcOrigin}/api/webrtc/offer`, {
+        const upstream = await fetch(`${config.wssOrigin}/api/webrtc/offer`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ sdp: validated.data }),
@@ -912,19 +979,81 @@ export function createApiRouter(): Router {
           });
           return;
         }
-        const data = (await upstream.json()) as { sdp?: string; iceServers?: RTCIceServer[] };
+        const data = (await upstream.json()) as { sdp?: string; iceServers?: unknown[] };
         if (!data?.sdp) {
           res.status(502).json({ ok: false, error: 'Resposta sem SDP answer.' });
           return;
         }
+        const normalizedOfferIce = normalizeServerIceList(data.iceServers);
         res.json({
           ok: true,
           sdp: data.sdp,
-          ...(Array.isArray(data.iceServers) ? { iceServers: data.iceServers } : {}),
+          ...(normalizedOfferIce.length > 0 ? { iceServers: normalizedOfferIce } : {}),
         });
-      } catch (err) {
+      } catch (err: unknown) {
+        console.error('[ERRO DETALHADO DO FETCH]:', (err as { cause?: unknown })?.cause || err);
+
         clearTimeout(timeout);
         const message = err instanceof Error ? err.message : 'Falha na sinalização WebRTC.';
+        res.status(503).json({ ok: false, error: message });
+
+        // clearTimeout(timeout);
+        // const message = err instanceof Error ? err.message : 'Falha na sinalização WebRTC.';
+        // res.status(503).json({ ok: false, error: message });
+      }
+    }
+  );
+
+  router.post(
+    '/api/webrtc/candidate',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      if (!req.user) return;
+      const controlToken =
+        (typeof req.headers['x-control-token'] === 'string' && req.headers['x-control-token'].trim()) ||
+        (typeof req.body?.controlToken === 'string' && req.body.controlToken.trim()) ||
+        '';
+
+      const authorized = await engine.isAuthorizedControlToken(req.user.sub, controlToken);
+      if (!authorized) {
+        res.status(403).json({
+          ok: false,
+          error: 'Somente o jogador em 1º lugar ativo com JWT de controle pode enviar candidatos ICE.',
+        });
+        return;
+      }
+
+      const parsed = iceCandidateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ ok: false, error: parsed.error.issues[0]?.message || 'Candidato ICE inválido.' });
+        return;
+      }
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 4000);
+      try {
+        const upstream = await fetch(`${config.wssOrigin}/api/webrtc/candidate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            candidate: parsed.data.candidate,
+            sdpMid: parsed.data.sdpMid ?? null,
+            sdpMLineIndex: parsed.data.sdpMLineIndex ?? null,
+          }),
+          signal: controller.signal,
+        });
+        clearTimeout(timeout);
+        if (!upstream.ok) {
+          res.status(upstream.status).json({
+            ok: false,
+            error: `Candidato ICE rejeitado pelo servidor (${upstream.status}).`,
+          });
+          return;
+        }
+        res.json({ ok: true });
+      } catch (err) {
+        clearTimeout(timeout);
+        const message = err instanceof Error ? err.message : 'Falha ao enviar candidato ICE.';
         res.status(503).json({ ok: false, error: message });
       }
     }

@@ -20,6 +20,7 @@ interface InteractionDeckProps {
   onJoinQueue: (type: 'free' | 'pass') => void;
   onLeaveQueue: () => void;
   onClaimTurn: () => void;
+  onOpenPlayPage?: () => void;
   onOpenPriorityPass: () => void;
   onOpenExtension: () => void;
 }
@@ -33,6 +34,7 @@ export function InteractionDeck({
   onJoinQueue,
   onLeaveQueue,
   onClaimTurn,
+  onOpenPlayPage,
   onOpenPriorityPass,
   onOpenExtension,
 }: InteractionDeckProps) {
@@ -107,6 +109,17 @@ export function InteractionDeck({
           >
             <Play size={15} />
             <span>{busyAction === 'claim' ? 'Assumindo...' : 'Assumir Controle Agora'}</span>
+          </button>
+        )}
+
+        {isPlayingNow && onOpenPlayPage && (
+          <button
+            type="button"
+            className={styles.btnPrimaryGreen}
+            onClick={onOpenPlayPage}
+          >
+            <Play size={15} />
+            <span>Abrir Tela de Jogo</span>
           </button>
         )}
 

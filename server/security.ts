@@ -401,6 +401,13 @@ export const sdpOfferSchema = z
   .max(24000, 'SDP offer excede o limite.')
   .refine((val) => val.includes('v=0'), 'SDP offer malformada.');
 
+export const iceCandidateSchema = z.object({
+  candidate: z.string().min(1, 'Candidato ICE inválido.').max(2048),
+  sdpMid: z.string().max(64).nullable().optional(),
+  sdpMLineIndex: z.number().int().min(0).max(32).nullable().optional(),
+  controlToken: z.string().max(2048).optional(),
+});
+
 export const wsIncomingPacketSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('auth:sync'),
