@@ -51,6 +51,57 @@ export function getControlToken(): string | null {
   return inMemoryControlToken;
 }
 
+const CONTROL_GRANT_STORAGE_KEY = 'ludora_control_session_grant';
+
+export interface ControlSessionGrant {
+  sessionId: string;
+  userId: string;
+  grantedAt: number;
+}
+
+export function setControlSessionGrant(grant: ControlSessionGrant | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (grant && grant.sessionId && grant.userId) {
+      window.sessionStorage.setItem(CONTROL_GRANT_STORAGE_KEY, JSON.stringify(grant));
+    } else {
+      window.sessionStorage.removeItem(CONTROL_GRANT_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage restriction
+  }
+}
+
+export function getControlSessionGrant(): ControlSessionGrant | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(CONTROL_GRANT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ControlSessionGrant>;
+    if (
+      typeof parsed.sessionId === 'string' &&
+      parsed.sessionId.trim() &&
+      typeof parsed.userId === 'string' &&
+      parsed.userId.trim() &&
+      typeof parsed.grantedAt === 'number'
+    ) {
+      return {
+        sessionId: parsed.sessionId.trim(),
+        userId: parsed.userId.trim(),
+        grantedAt: parsed.grantedAt,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearControlSessionAuth(): void {
+  inMemoryControlToken = null;
+  setControlSessionGrant(null);
+}
+
 export function setGateToken(token: string | null): void {
   inMemoryGateToken = token;
 }

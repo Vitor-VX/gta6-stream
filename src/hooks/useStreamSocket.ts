@@ -19,9 +19,15 @@ export interface PassRefundInfo {
   reason: string;
 }
 
+export interface ControlResetInfo {
+  reason: string;
+  previousPlayerId?: string | null;
+  previousPlayer?: string | null;
+}
+
 interface UseStreamSocketOptions {
   enabled: boolean;
-  onControlReset?: (reason: string) => void;
+  onControlReset?: (info: ControlResetInfo) => void;
   onPaymentConfirmed?: (info: { orderId: string; kind: string; amountBrl: number; username: string }) => void;
   onPassRefunded?: (info: PassRefundInfo) => void;
 }
@@ -140,7 +146,11 @@ export function useStreamSocket({
           if (msg.type === 'control:reset') {
             setControlToken(null);
             seqRef.current = 1;
-            callbacksRef.current.onControlReset?.(msg.reason || 'turn_ended');
+            callbacksRef.current.onControlReset?.({
+              reason: String(msg.reason || 'turn_ended'),
+              previousPlayerId: typeof msg.previousPlayerId === 'string' ? msg.previousPlayerId : null,
+              previousPlayer: typeof msg.previousPlayer === 'string' ? msg.previousPlayer : null,
+            });
             return;
           }
 

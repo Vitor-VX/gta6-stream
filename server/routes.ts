@@ -708,6 +708,7 @@ export function createApiRouter(): Router {
     res.json({
       ok: true,
       controlToken: result.controlToken,
+      sessionId: result.sessionId,
       state: await engine.getSnapshot(),
     });
   });
@@ -723,6 +724,40 @@ export function createApiRouter(): Router {
       return;
     }
     res.json({ controlToken });
+  });
+
+  router.post('/api/control/verify', requireAuth, async (req: AuthenticatedRequest, res) => {
+    if (!req.user) return;
+    const controlToken =
+      (typeof req.headers['x-control-token'] === 'string' && req.headers['x-control-token'].trim()) ||
+      (typeof req.body?.controlToken === 'string' && req.body.controlToken.trim()) ||
+      undefined;
+    const sessionId =
+      typeof req.body?.sessionId === 'string' && req.body.sessionId.trim()
+        ? req.body.sessionId.trim()
+        : undefined;
+
+    const check = await engine.verifyControlSession(
+      req.user.sub,
+      req.user.username,
+      controlToken,
+      sessionId
+    );
+    if (!check.authorized || !check.controlToken || !check.sessionId) {
+      res.status(403).json({
+        authorized: false,
+        error: check.reason || 'Sessão de controle inválida ou encerrada.',
+      });
+      return;
+    }
+
+    res.json({
+      authorized: true,
+      controlToken: check.controlToken,
+      sessionId: check.sessionId,
+      phaseEndsAt: check.phaseEndsAt ?? null,
+      state: await engine.getSnapshot(),
+    });
   });
 
   router.post('/api/payments/checkout', requireAuth, actionRateLimiter, async (req: AuthenticatedRequest, res) => {
@@ -955,8 +990,8 @@ export function createApiRouter(): Router {
           sdp: data.sdp,
           ...(normalizedOfferIce.length > 0 ? { iceServers: normalizedOfferIce } : {}),
         });
-      } catch (err) {
-        console.error("[ERRO DETALHADO DO FETCH]:", err.cause || err);
+      } catch (err: unknown) {
+        console.error('[ERRO DETALHADO DO FETCH]:', (err as { cause?: unknown })?.cause || err);
 
         clearTimeout(timeout);
         const message = err instanceof Error ? err.message : 'Falha na sinalização WebRTC.';

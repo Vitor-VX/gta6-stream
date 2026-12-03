@@ -21,22 +21,33 @@ import { AccountModal } from './components/AccountModal';
 import { AdminModal } from './components/AdminModal';
 import { AuthModal } from './components/AuthModal';
 import { CommunitySidebar, type SidebarTab } from './components/CommunitySidebar';
+import { ControlPlayGuard } from './components/ControlPlayGuard';
 import { GateOverlay } from './components/GateOverlay';
 import { formatCountdown, HeaderBar } from './components/HeaderBar';
 import { InteractionDeck } from './components/InteractionDeck';
 import { PriorityPassModal } from './components/PriorityPassModal';
 import { StreamPlayer } from './components/StreamPlayer';
-import { useStreamSocket, type PassRefundInfo } from './hooks/useStreamSocket';
+import {
+  useStreamSocket,
+  type ControlResetInfo,
+  type PassRefundInfo,
+} from './hooks/useStreamSocket';
 import {
   apiRequest,
+  clearControlSessionAuth,
   getControlToken,
   getUserToken,
+  setControlSessionGrant,
   setControlToken,
   setUserToken,
 } from './utils/api';
+import { navigateTo, useAppRoute } from './utils/router';
 import { soundEngine } from './utils/soundEngine';
 
 export default function App() {
+  const route = useAppRoute();
+  const isLobbyRoute = route.name === 'lobby';
+
   const [gateVerified, setGateVerified] = useState(false);
   const [user, setUser] = useState<PublicUser | null>(null);
   const [controlTokenState, setControlTokenState] = useState<string | null>(null);
@@ -50,6 +61,7 @@ export default function App() {
   const [notice, setNotice] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [mobileTab, setMobileTab] = useState<SidebarTab>('chat');
+  const [turnAudioBlocked, setTurnAudioBlocked] = useState(false);
   const [streamMetrics, setStreamMetrics] = useState<{
     fps: number;
     pingMs: number;
@@ -62,7 +74,6 @@ export default function App() {
 
   const prevGracePlayerRef = useRef<string | null>(null);
 
-  // Restore logged-in user session automatically on boot / F5
   useEffect(() => {
     const existingToken = getUserToken();
     if (!existingToken) return;
@@ -81,7 +92,7 @@ export default function App() {
         if (!active) return;
         if (err.status === 401 || err.status === 404) {
           setUserToken(null);
-          setControlToken(null);
+          clearControlSessionAuth();
           setControlTokenState(null);
           setUser(null);
         }
@@ -92,10 +103,13 @@ export default function App() {
     };
   }, []);
 
-  const handleControlReset = useCallback(() => {
+  const handleControlReset = useCallback((info: ControlResetInfo) => {
+    if (info.previousPlayerId && user && info.previousPlayerId !== user.id) {
+      return;
+    }
     setControlTokenState(null);
-    setControlToken(null);
-  }, []);
+    clearControlSessionAuth();
+  }, [user]);
 
   const handlePaymentConfirmed = useCallback(
     (info: { orderId: string; kind: string; amountBrl: number; username: string }) => {
@@ -136,24 +150,25 @@ export default function App() {
     syncAuth,
     sendChatMessage,
   } = useStreamSocket({
-    enabled: gateVerified,
+    enabled: gateVerified && isLobbyRoute,
     onControlReset: handleControlReset,
     onPaymentConfirmed: handlePaymentConfirmed,
     onPassRefunded: handlePassRefunded,
   });
 
   useEffect(() => {
-    if (gateVerified && connected && user) {
+    if (gateVerified && isLobbyRoute && connected && user) {
       syncAuth();
     }
-  }, [gateVerified, connected, user, syncAuth]);
+  }, [gateVerified, isLobbyRoute, connected, user, syncAuth]);
 
   useEffect(() => {
+    if (!gateVerified || !isLobbyRoute) return;
     const timer = window.setInterval(() => {
       setNowMs(Date.now());
     }, 500);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [gateVerified, isLobbyRoute]);
 
   useEffect(() => {
     if (socketError) {
@@ -162,7 +177,6 @@ export default function App() {
     }
   }, [socketError, clearSocketError]);
 
-  // Play crisp turn-ready chime when user enters grace window as #1
   useEffect(() => {
     const session = state?.session;
     if (!session || !user) return;
@@ -171,12 +185,19 @@ export default function App() {
       session.activePlayerId === user.id &&
       prevGracePlayerRef.current !== user.id
     ) {
-      soundEngine.playTurnReadyCue();
+      setNotice({
+        kind: 'success',
+        text: `É a sua vez, ${user.username}! Clique em "Assumir Controle" antes do tempo limite.`,
+      });
+      void soundEngine.playTurnReadyCue().then((played) => {
+        setTurnAudioBlocked(!played);
+      });
+    } else if (session.phase !== 'grace' || session.activePlayerId !== user.id) {
+      setTurnAudioBlocked(false);
     }
     prevGracePlayerRef.current = session.phase === 'grace' ? session.activePlayerId : null;
   }, [state?.session, user]);
 
-  // Recover Control JWT if logged-in user is already #1 active player
   useEffect(() => {
     const session = state?.session;
     if (!user || !session) return;
@@ -194,7 +215,7 @@ export default function App() {
         })
         .catch(() => undefined);
     } else if (session.activePlayerId !== user.id && getControlToken()) {
-      setControlToken(null);
+      clearControlSessionAuth();
       setControlTokenState(null);
     }
   }, [state?.session, user]);
@@ -212,7 +233,7 @@ export default function App() {
   );
 
   const handleAuthenticated = (loggedUser: PublicUser) => {
-    soundEngine.unlock();
+    void soundEngine.unlock();
     setUser(loggedUser);
     syncAuth();
     setNotice({ kind: 'success', text: `Conectado como ${loggedUser.username}.` });
@@ -220,14 +241,14 @@ export default function App() {
 
   const handleLogout = () => {
     setUserToken(null);
-    setControlToken(null);
+    clearControlSessionAuth();
     setControlTokenState(null);
     setUser(null);
     syncAuth();
   };
 
   const handleJoinQueue = async (type: 'free' | 'pass') => {
-    soundEngine.unlock();
+    void soundEngine.unlock();
     setBusyAction(type === 'pass' ? 'join_pass' : 'join_free');
     setNotice(null);
     try {
@@ -254,7 +275,7 @@ export default function App() {
   };
 
   const handleLeaveQueue = async () => {
-    soundEngine.unlock();
+    void soundEngine.unlock();
     setBusyAction('leave');
     try {
       const res = await apiRequest<{
@@ -262,7 +283,7 @@ export default function App() {
         passes: number;
         passInventory: number[];
       }>('/api/queue/leave', { method: 'POST' });
-      setControlToken(null);
+      clearControlSessionAuth();
       setControlTokenState(null);
       setUser((prev) =>
         prev ? { ...prev, passes: res.passes, passInventory: res.passInventory || [] } : prev
@@ -278,20 +299,29 @@ export default function App() {
   };
 
   const handleClaimTurn = async () => {
-    soundEngine.unlock();
+    void soundEngine.unlock();
     setBusyAction('claim');
     setNotice(null);
     try {
-      const res = await apiRequest<{ ok: boolean; controlToken: string }>('/api/queue/claim', {
+      const res = await apiRequest<{
+        ok: boolean;
+        controlToken: string;
+        sessionId: string;
+      }>('/api/queue/claim', {
         method: 'POST',
       });
       setControlToken(res.controlToken);
       setControlTokenState(res.controlToken);
-      syncAuth();
-      setNotice({
-        kind: 'success',
-        text: 'Controle autorizado! Clique na tela do jogo ou use o modo DualSense no celular.',
-      });
+      if (user && res.sessionId) {
+        setControlSessionGrant({
+          sessionId: res.sessionId,
+          userId: user.id,
+          grantedAt: Date.now(),
+        });
+      }
+      setTurnAudioBlocked(false);
+      void soundEngine.playTurnClaimedCue();
+      navigateTo('/play');
     } catch (err) {
       setNotice({
         kind: 'error',
@@ -299,6 +329,38 @@ export default function App() {
       });
     } finally {
       setBusyAction(null);
+    }
+  };
+
+  const handleOpenPlayPage = async () => {
+    if (!user) return;
+    void soundEngine.unlock();
+    try {
+      const token = getControlToken();
+      const verifyRes = await apiRequest<{
+        authorized: boolean;
+        controlToken: string;
+        sessionId: string;
+      }>('/api/control/verify', {
+        method: 'POST',
+        body: JSON.stringify({ controlToken: token || undefined }),
+      });
+      if (!verifyRes.authorized || !verifyRes.controlToken || !verifyRes.sessionId) {
+        throw new Error('Sessão de controle indisponível.');
+      }
+      setControlToken(verifyRes.controlToken);
+      setControlTokenState(verifyRes.controlToken);
+      setControlSessionGrant({
+        sessionId: verifyRes.sessionId,
+        userId: user.id,
+        grantedAt: Date.now(),
+      });
+      navigateTo('/play');
+    } catch (err) {
+      setNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Não foi possível abrir a tela de jogo.',
+      });
     }
   };
 
@@ -321,13 +383,29 @@ export default function App() {
     []
   );
 
+  if (route.name === 'play') {
+    return (
+      <ControlPlayGuard
+        routeSessionId={route.sessionId}
+        currentUser={user}
+        onExitToLobby={(reasonNotice) => {
+          setGateVerified(true);
+          setControlTokenState(null);
+          if (reasonNotice) {
+            setNotice({ kind: 'success', text: reasonNotice });
+          }
+        }}
+      />
+    );
+  }
+
   if (!gateVerified) {
     return (
       <GateOverlay
         user={user}
         onUserUpdated={setUser}
         onVerified={() => {
-          soundEngine.unlock();
+          void soundEngine.unlock();
           setGateVerified(true);
         }}
       />
@@ -395,11 +473,16 @@ export default function App() {
             canControl={canControl}
             isOwner={user?.role === 'owner'}
             activeUsername={state?.session.activeUsername ?? null}
+            sessionPhase={state?.session.phase ?? 'idle'}
+            turnAudioBlocked={turnAudioBlocked}
+            onUnlockTurnAudio={() => {
+              setTurnAudioBlocked(false);
+              void soundEngine.playTurnReadyCue();
+            }}
             adSettings={state?.adSettings}
             onMetricsUpdate={handleMetricsUpdate}
           />
 
-          {/* Mobile Quick Status & Queue Bar directly under video */}
           <section className={styles.mobileQuickStrip} aria-label="Resumo rápido da partida">
             <div className={styles.quickMetaRow}>
               <div className={styles.quickPlayer}>
@@ -445,6 +528,25 @@ export default function App() {
                   <Play size={14} />
                   <span>{busyAction === 'claim' ? 'Assumindo...' : 'Assumir Controle'}</span>
                 </button>
+              ) : isPlayingForUser ? (
+                <>
+                  <button
+                    type="button"
+                    className={styles.quickBtnGreen}
+                    onClick={() => void handleOpenPlayPage()}
+                  >
+                    <Play size={14} />
+                    <span>Jogar Agora</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.quickBtnDanger}
+                    disabled={busyAction === 'leave'}
+                    onClick={() => void handleLeaveQueue()}
+                  >
+                    <span>Encerrar Vez</span>
+                  </button>
+                </>
               ) : userQueueEntry ? (
                 <button
                   type="button"
@@ -505,12 +607,12 @@ export default function App() {
               onJoinQueue={(type) => void handleJoinQueue(type)}
               onLeaveQueue={() => void handleLeaveQueue()}
               onClaimTurn={() => void handleClaimTurn()}
+              onOpenPlayPage={() => void handleOpenPlayPage()}
               onOpenPriorityPass={() => setPaymentModalKind('pass_20m')}
               onOpenExtension={() => setPaymentModalKind('extension_1m')}
             />
           </div>
 
-          {/* Clean 3-Tab Mobile Navigation Bar */}
           <nav className={styles.mobileTabBar} aria-label="Navegação mobile">
             <button
               type="button"

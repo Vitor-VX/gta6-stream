@@ -76,6 +76,7 @@ interface UseWebRTCStreamOptions {
   enabled: boolean;
   canControl: boolean;
   controlEnabled: boolean;
+  telemetryEnabled?: boolean;
   videoRef: React.RefObject<HTMLVideoElement | null>;
 }
 
@@ -127,6 +128,7 @@ export function useWebRTCStream({
   enabled,
   canControl,
   controlEnabled,
+  telemetryEnabled = false,
   videoRef,
 }: UseWebRTCStreamOptions) {
   const [videoPhase, setVideoPhase] = useState<VideoPhase>('idle');
@@ -208,8 +210,11 @@ export function useWebRTCStream({
 
   const canSendInputRef = useRef(false);
   canSendInputRef.current = Boolean(enabled && canControl && controlEnabled);
+  const telemetryEnabledRef = useRef(Boolean(telemetryEnabled));
+  telemetryEnabledRef.current = Boolean(telemetryEnabled);
 
   const handleChannelMessage = useCallback((ev: MessageEvent) => {
+    if (!telemetryEnabledRef.current) return;
     try {
       const raw = decodeChannelData(ev.data);
       const msg = JSON.parse(raw) as Record<string, unknown>;
@@ -489,8 +494,8 @@ export function useWebRTCStream({
     }
   }, []);
 
-  // Binary mouse delta RAF flush loop (1:1 from reference HTML)
   useEffect(() => {
+    if (!enabled || !canControl || !controlEnabled) return;
     let rafId = 0;
     const flushMouseLoop = () => {
       if (pendingMouseDxRef.current !== 0 || pendingMouseDyRef.current !== 0) {
@@ -506,7 +511,7 @@ export function useWebRTCStream({
     };
     rafId = window.requestAnimationFrame(flushMouseLoop);
     return () => window.cancelAnimationFrame(rafId);
-  }, [sendMouseDeltaDirect]);
+  }, [enabled, canControl, controlEnabled, sendMouseDeltaDirect]);
 
   const queueMouseDelta = useCallback((dx: number, dy: number) => {
     if (!canSendInputRef.current) return;
@@ -1142,10 +1147,9 @@ export function useWebRTCStream({
     };
   }, [enabled, canControl, controlEnabled, connectInputPeer, releaseAll, closeInputChannel]);
 
-  // requestVideoFrameCallback render delay tracking
   useEffect(() => {
     const videoEl = videoRef.current;
-    if (!enabled || !videoEl || !('requestVideoFrameCallback' in videoEl)) return;
+    if (!enabled || !telemetryEnabled || !videoEl || !('requestVideoFrameCallback' in videoEl)) return;
     let active = true;
     let cbId = 0;
 
@@ -1169,11 +1173,10 @@ export function useWebRTCStream({
         videoEl.cancelVideoFrameCallback(cbId);
       }
     };
-  }, [enabled, videoRef]);
+  }, [enabled, telemetryEnabled, videoRef]);
 
-  // Poll /api/metrics, DataChannel ping, and WebRTC getStats() with rolling packet loss %
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !telemetryEnabled) return;
 
     const metricsTimer = window.setInterval(async () => {
       try {
@@ -1305,7 +1308,7 @@ export function useWebRTCStream({
       window.clearInterval(pingTimer);
       window.clearInterval(statsTimer);
     };
-  }, [enabled, inspectSelectedCandidatePair]);
+  }, [enabled, telemetryEnabled, inspectSelectedCandidatePair]);
 
   return {
     videoPhase,

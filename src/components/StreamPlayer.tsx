@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  Bell,
   Eye,
+  Gamepad2,
   Gauge,
   Keyboard,
   Loader2,
@@ -19,7 +21,7 @@ import {
   VolumeX,
   Wifi,
 } from 'lucide-react';
-import type { AdSettings } from '../../shared/types';
+import type { AdSettings, SessionPhase } from '../../shared/types';
 import { useWebRTCStream } from '../hooks/useWebRTCStream';
 import { soundEngine } from '../utils/soundEngine';
 import { MobileGamepad } from './MobileGamepad';
@@ -32,6 +34,9 @@ interface StreamPlayerProps {
   canControl: boolean;
   isOwner: boolean;
   activeUsername: string | null;
+  sessionPhase?: SessionPhase;
+  turnAudioBlocked?: boolean;
+  onUnlockTurnAudio?: () => void;
   adSettings?: AdSettings;
   onMetricsUpdate?: (metrics: { fps: number; pingMs: number; packetLossPct: number }) => void;
 }
@@ -48,6 +53,9 @@ export function StreamPlayer({
   canControl,
   isOwner,
   activeUsername,
+  sessionPhase = 'idle',
+  turnAudioBlocked = false,
+  onUnlockTurnAudio,
   adSettings,
   onMetricsUpdate,
 }: StreamPlayerProps) {
@@ -83,6 +91,20 @@ export function StreamPlayer({
   const lastClientPosRef = useRef<{ x: number | null; y: number | null }>({ x: null, y: null });
   const rawPointerSeenRef = useRef(false);
   const lastLossCueAtRef = useRef(0);
+  const [turnPulseCenter, setTurnPulseCenter] = useState(false);
+
+  useEffect(() => {
+    if (!activeUsername || sessionPhase === 'idle') {
+      setTurnPulseCenter(false);
+      return;
+    }
+    setTurnPulseCenter(true);
+    if (sessionPhase === 'grace') return;
+    const timer = window.setTimeout(() => {
+      setTurnPulseCenter(false);
+    }, 4500);
+    return () => window.clearTimeout(timer);
+  }, [activeUsername, sessionPhase]);
 
   // Track viewport orientation for ergonomic Mobile DualSense dock placement
   useEffect(() => {
@@ -173,6 +195,7 @@ export function StreamPlayer({
     enabled: gateVerified && adCompleted,
     canControl,
     controlEnabled,
+    telemetryEnabled: showHud,
     videoRef,
   });
 
@@ -504,6 +527,34 @@ export function StreamPlayer({
             {inputMode === 'mobile'
               ? 'Use os controles DualSense para jogar'
               : 'Clique na tela para jogar · Esc solta o mouse'}
+          </div>
+        )}
+
+        {adCompleted && activeUsername && sessionPhase !== 'idle' && (
+          <div
+            className={`${styles.turnOverlay} ${
+              turnPulseCenter ? styles.turnOverlayCenter : styles.turnOverlayTop
+            }`}
+            role="status"
+          >
+            <Gamepad2 size={15} color="var(--accent-gold)" />
+            <span>
+              É a vez de <strong className={styles.turnOverlayName}>{activeUsername}</strong>
+            </span>
+            {turnAudioBlocked && (
+              <button
+                type="button"
+                className={styles.audioUnlockBtn}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void soundEngine.unlock();
+                  onUnlockTurnAudio?.();
+                }}
+              >
+                <Bell size={12} />
+                <span>Ativar som</span>
+              </button>
+            )}
           </div>
         )}
 

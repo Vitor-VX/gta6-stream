@@ -487,7 +487,7 @@ class StreamEngine {
   async claimTurn(
     userId: string,
     username: string
-  ): Promise<{ ok: boolean; controlToken?: string; error?: string }> {
+  ): Promise<{ ok: boolean; controlToken?: string; sessionId?: string; error?: string }> {
     const session = await db.getSession();
     const queue = await db.getQueue();
 
@@ -497,7 +497,7 @@ class StreamEngine {
 
     if (session.phase === 'playing' && this.activeSessionTokenId) {
       const controlToken = signControlToken(userId, username, this.activeSessionTokenId);
-      return { ok: true, controlToken };
+      return { ok: true, controlToken, sessionId: this.activeSessionTokenId };
     }
 
     if (session.phase !== 'grace') {
@@ -524,7 +524,7 @@ class StreamEngine {
 
     const controlToken = signControlToken(userId, username, sessionTokenId);
     await this.broadcastState();
-    return { ok: true, controlToken };
+    return { ok: true, controlToken, sessionId: sessionTokenId };
   }
 
   issueControlTokenIfActive(userId: string, username: string, session: ActiveSessionState): string | null {
@@ -536,6 +536,75 @@ class StreamEngine {
       return signControlToken(userId, username, this.activeSessionTokenId);
     }
     return null;
+  }
+
+  async verifyControlSession(
+    userId: string,
+    username: string,
+    controlToken?: string,
+    expectedSessionId?: string
+  ): Promise<{
+    authorized: boolean;
+    controlToken?: string;
+    sessionId?: string;
+    phaseEndsAt?: number | null;
+    reason?: string;
+  }> {
+    const session = await db.getSession();
+    const queue = await db.getQueue();
+
+    if (
+      session.phase !== 'playing' ||
+      session.activePlayerId !== userId ||
+      queue[0]?.userId !== userId ||
+      !this.activeSessionTokenId
+    ) {
+      return {
+        authorized: false,
+        reason: 'Você não é o dono da vez de controle ativa no momento.',
+      };
+    }
+
+    if (expectedSessionId && expectedSessionId !== this.activeSessionTokenId) {
+      return {
+        authorized: false,
+        reason: 'Esta sessão de controle já expirou ou foi substituída.',
+      };
+    }
+
+    if (controlToken) {
+      const decoded = verifyControlToken(controlToken);
+      if (
+        !decoded ||
+        decoded.sub !== userId ||
+        decoded.sessionTokenId !== this.activeSessionTokenId
+      ) {
+        return {
+          authorized: false,
+          reason: 'Token de controle inválido ou expirado.',
+        };
+      }
+      return {
+        authorized: true,
+        controlToken,
+        sessionId: this.activeSessionTokenId,
+        phaseEndsAt: session.phaseEndsAt,
+      };
+    }
+
+    if (!expectedSessionId) {
+      return {
+        authorized: false,
+        reason: 'Sessão de controle não autorizada para esta aba.',
+      };
+    }
+
+    return {
+      authorized: true,
+      controlToken: signControlToken(userId, username, this.activeSessionTokenId),
+      sessionId: this.activeSessionTokenId,
+      phaseEndsAt: session.phaseEndsAt,
+    };
   }
 
   async isAuthorizedControlToken(userId: string, controlToken: string): Promise<boolean> {
@@ -611,12 +680,14 @@ class StreamEngine {
     }
 
     const previousName = session.activeUsername;
+    const previousPlayerId = session.activePlayerId;
     this.activeSessionTokenId = null;
 
     this.broadcast({
       type: 'control:reset',
       reason,
       previousPlayer: previousName,
+      previousPlayerId,
     });
 
     for (const client of this.clients.values()) {

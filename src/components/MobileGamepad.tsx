@@ -53,7 +53,6 @@ export function MobileGamepad({
   onStick,
   onFirstTouch,
 }: MobileGamepadProps) {
-  const [activeButtons, setActiveButtons] = useState<Set<string>>(() => new Set());
   const [isPortrait, setIsPortrait] = useState(
     () => typeof window !== 'undefined' && window.innerHeight > window.innerWidth
   );
@@ -63,6 +62,7 @@ export function MobileGamepad({
   const rightZoneRef = useRef<HTMLDivElement | null>(null);
   const rightKnobRef = useRef<HTMLDivElement | null>(null);
 
+  const btnRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const btnPointersRef = useRef<Map<string, number>>(new Map());
   const leftStateRef = useRef({ pointerId: null as number | null, rawX: 0, rawY: 0, outX: 0, outY: 0 });
   const rightStateRef = useRef({
@@ -73,6 +73,13 @@ export function MobileGamepad({
     outY: 0,
     lastEmit: 0,
   });
+
+  const setBtnActiveClass = useCallback((padName: string, active: boolean) => {
+    const el = btnRefs.current.get(padName);
+    if (el) {
+      el.classList.toggle(styles.padBtnActive, active);
+    }
+  }, []);
 
   useEffect(() => {
     const onResize = () => {
@@ -198,11 +205,7 @@ export function MobileGamepad({
       for (const [btnName, ptrId] of btnPointersRef.current.entries()) {
         if (ptrId === e.pointerId) {
           btnPointersRef.current.delete(btnName);
-          setActiveButtons((prev) => {
-            const next = new Set(prev);
-            next.delete(btnName);
-            return next;
-          });
+          setBtnActiveClass(btnName, false);
           onPadButton(btnName, false);
         }
       }
@@ -212,10 +215,10 @@ export function MobileGamepad({
       resetLeftStick();
       resetRightStick();
       for (const btnName of btnPointersRef.current.keys()) {
+        setBtnActiveClass(btnName, false);
         onPadButton(btnName, false);
       }
       btnPointersRef.current.clear();
-      setActiveButtons(new Set());
     };
 
     window.addEventListener('pointerup', handleGlobalUp);
@@ -226,9 +229,16 @@ export function MobileGamepad({
       window.removeEventListener('pointercancel', handleGlobalUp);
       window.removeEventListener('blur', handleBlur);
     };
-  }, [onPadButton, resetLeftStick, resetRightStick]);
+  }, [onPadButton, resetLeftStick, resetRightStick, setBtnActiveClass]);
 
   const bindPadProps = (padName: string) => ({
+    ref: (el: HTMLButtonElement | null) => {
+      if (el) {
+        btnRefs.current.set(padName, el);
+      } else {
+        btnRefs.current.delete(padName);
+      }
+    },
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
       e.preventDefault();
       e.stopPropagation();
@@ -239,7 +249,7 @@ export function MobileGamepad({
       } catch {
         // ignore
       }
-      setActiveButtons((prev) => new Set(prev).add(padName));
+      e.currentTarget.classList.add(styles.padBtnActive);
       onPadButton(padName, true);
     },
     onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -254,27 +264,18 @@ export function MobileGamepad({
       } catch {
         // ignore
       }
-      setActiveButtons((prev) => {
-        const next = new Set(prev);
-        next.delete(padName);
-        return next;
-      });
+      e.currentTarget.classList.remove(styles.padBtnActive);
       onPadButton(padName, false);
     },
     onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => {
       if (btnPointersRef.current.get(padName) !== e.pointerId) return;
       btnPointersRef.current.delete(padName);
-      setActiveButtons((prev) => {
-        const next = new Set(prev);
-        next.delete(padName);
-        return next;
-      });
+      e.currentTarget.classList.remove(styles.padBtnActive);
       onPadButton(padName, false);
     },
   });
 
-  const btnClass = (padName: string, extra: string) =>
-    `${styles.padBtn} ${extra} ${activeButtons.has(padName) ? styles.padBtnActive : ''}`;
+  const btnClass = (extra: string) => `${styles.padBtn} ${extra}`;
 
   return (
     <div
@@ -288,11 +289,10 @@ export function MobileGamepad({
         </div>
       )}
 
-      {/* Left PS5 Shoulders */}
       <div className={`${styles.shoulderGroup} ${styles.shoulderLeft}`}>
         <button
           type="button"
-          className={btnClass('L2', styles.triggerBtn)}
+          className={btnClass(styles.triggerBtn)}
           aria-label="L2 Gatilho Esquerdo"
           {...bindPadProps('L2')}
         >
@@ -300,7 +300,7 @@ export function MobileGamepad({
         </button>
         <button
           type="button"
-          className={btnClass('L1', styles.bumperBtn)}
+          className={btnClass(styles.bumperBtn)}
           aria-label="L1 Ombro Esquerdo"
           {...bindPadProps('L1')}
         >
@@ -308,11 +308,10 @@ export function MobileGamepad({
         </button>
       </div>
 
-      {/* Right PS5 Shoulders */}
       <div className={`${styles.shoulderGroup} ${styles.shoulderRight}`}>
         <button
           type="button"
-          className={btnClass('R1', styles.bumperBtn)}
+          className={btnClass(styles.bumperBtn)}
           aria-label="R1 Ombro Direito"
           {...bindPadProps('R1')}
         >
@@ -320,7 +319,7 @@ export function MobileGamepad({
         </button>
         <button
           type="button"
-          className={btnClass('R2', styles.triggerBtn)}
+          className={btnClass(styles.triggerBtn)}
           aria-label="R2 Gatilho Direito"
           {...bindPadProps('R2')}
         >
@@ -328,11 +327,10 @@ export function MobileGamepad({
         </button>
       </div>
 
-      {/* Center DualSense Create (Share) & Options */}
       <div className={styles.centerCluster}>
         <button
           type="button"
-          className={btnClass('Share', styles.auxBtn)}
+          className={btnClass(styles.auxBtn)}
           aria-label="Botão Create / Share"
           {...bindPadProps('Share')}
         >
@@ -343,7 +341,7 @@ export function MobileGamepad({
         </div>
         <button
           type="button"
-          className={btnClass('Options', styles.auxBtn)}
+          className={btnClass(styles.auxBtn)}
           aria-label="Botão Options / Menu"
           {...bindPadProps('Options')}
         >
@@ -351,12 +349,11 @@ export function MobileGamepad({
         </button>
       </div>
 
-      {/* Left DualSense D-Pad */}
       <div className={styles.dpadCluster} aria-label="Direcional DualSense">
         <div className={styles.dpadCrossBase} aria-hidden="true" />
         <button
           type="button"
-          className={btnClass('DpadUp', `${styles.dpadBtn} ${styles.dpadUp}`)}
+          className={btnClass(`${styles.dpadBtn} ${styles.dpadUp}`)}
           aria-label="Cima"
           {...bindPadProps('DpadUp')}
         >
@@ -364,7 +361,7 @@ export function MobileGamepad({
         </button>
         <button
           type="button"
-          className={btnClass('DpadDown', `${styles.dpadBtn} ${styles.dpadDown}`)}
+          className={btnClass(`${styles.dpadBtn} ${styles.dpadDown}`)}
           aria-label="Baixo"
           {...bindPadProps('DpadDown')}
         >
@@ -372,7 +369,7 @@ export function MobileGamepad({
         </button>
         <button
           type="button"
-          className={btnClass('DpadLeft', `${styles.dpadBtn} ${styles.dpadLeft}`)}
+          className={btnClass(`${styles.dpadBtn} ${styles.dpadLeft}`)}
           aria-label="Esquerda"
           {...bindPadProps('DpadLeft')}
         >
@@ -380,7 +377,7 @@ export function MobileGamepad({
         </button>
         <button
           type="button"
-          className={btnClass('DpadRight', `${styles.dpadBtn} ${styles.dpadRight}`)}
+          className={btnClass(`${styles.dpadBtn} ${styles.dpadRight}`)}
           aria-label="Direita"
           {...bindPadProps('DpadRight')}
         >
@@ -388,7 +385,6 @@ export function MobileGamepad({
         </button>
       </div>
 
-      {/* Left Analog Stick + L3 */}
       <div
         ref={leftZoneRef}
         className={styles.stickLeftZone}
@@ -426,14 +422,13 @@ export function MobileGamepad({
 
       <button
         type="button"
-        className={btnClass('L3', styles.l3Btn)}
+        className={btnClass(styles.l3Btn)}
         aria-label="L3 Correr"
         {...bindPadProps('L3')}
       >
         L3
       </button>
 
-      {/* Right Analog Stick (Camera) */}
       <div
         ref={rightZoneRef}
         className={styles.stickRightZone}
@@ -469,11 +464,10 @@ export function MobileGamepad({
         <div ref={rightKnobRef} className={styles.stickKnob} />
       </div>
 
-      {/* PS5 Action Diamond (Triangle, Circle, Cross, Square) */}
       <div className={styles.faceCluster} aria-label="Botões de ação PlayStation">
         <button
           type="button"
-          className={btnClass('Triangle', `${styles.faceBtn} ${styles.btnTri}`)}
+          className={btnClass(`${styles.faceBtn} ${styles.btnTri}`)}
           aria-label="Triângulo"
           {...bindPadProps('Triangle')}
         >
@@ -481,7 +475,7 @@ export function MobileGamepad({
         </button>
         <button
           type="button"
-          className={btnClass('Circle', `${styles.faceBtn} ${styles.btnCir}`)}
+          className={btnClass(`${styles.faceBtn} ${styles.btnCir}`)}
           aria-label="Círculo"
           {...bindPadProps('Circle')}
         >
@@ -489,7 +483,7 @@ export function MobileGamepad({
         </button>
         <button
           type="button"
-          className={btnClass('Cross', `${styles.faceBtn} ${styles.btnCrs}`)}
+          className={btnClass(`${styles.faceBtn} ${styles.btnCrs}`)}
           aria-label="Xis"
           {...bindPadProps('Cross')}
         >
@@ -497,7 +491,7 @@ export function MobileGamepad({
         </button>
         <button
           type="button"
-          className={btnClass('Square', `${styles.faceBtn} ${styles.btnSqr}`)}
+          className={btnClass(`${styles.faceBtn} ${styles.btnSqr}`)}
           aria-label="Quadrado"
           {...bindPadProps('Square')}
         >
