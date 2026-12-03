@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatMessage, ServerStateSnapshot } from '../../shared/types';
 import { getControlToken, getUserToken, setControlToken } from '../utils/api';
-import { soundEngine } from '../utils/soundEngine';
 
 export interface ControlInputPayload {
   kind: 'keydown' | 'keyup' | 'mousemove' | 'mousedown' | 'mouseup' | 'touch_btn' | 'reset';
@@ -128,7 +127,6 @@ export function useStreamSocket({
           }
 
           if (msg.type === 'payment:confirmed' && msg.payment) {
-            soundEngine.playPaymentSuccessCue();
             callbacksRef.current.onPaymentConfirmed?.(msg.payment);
             return;
           }

@@ -6,8 +6,10 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .topBar {
@@ -148,12 +150,6 @@
   color: var(--accent-orange);
 }
 
-.toolBtnWarn {
-  border-color: var(--border-gold);
-  background-color: var(--accent-gold-dim);
-  color: var(--accent-gold);
-}
-
 .exitBtn {
   height: 30px;
   padding: 0 10px;
@@ -177,6 +173,9 @@
   background-color: #000000;
   overflow: hidden;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .videoEl {
@@ -187,6 +186,9 @@
   object-fit: contain;
   background-color: #000000;
   pointer-events: none;
+  transform: translateZ(0);
+  touch-action: none;
+  user-select: none;
 }
 
 .focusLayer {
@@ -195,6 +197,9 @@
   z-index: 2;
   cursor: crosshair;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .centerHint {
@@ -234,12 +239,21 @@
   pointer-events: none;
 }
 
-.telemetryStrip {
+.telemetryBox {
   position: absolute;
   top: 10px;
   left: 10px;
   z-index: 5;
-  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: calc(100% - 20px);
+  pointer-events: none;
+}
+
+.telemetryStrip {
+  padding: 5px 10px;
   border-radius: 4px;
   background-color: rgba(9, 9, 12, 0.92);
   border: 1px solid var(--border-subtle);

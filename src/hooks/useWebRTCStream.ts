@@ -494,33 +494,24 @@ export function useWebRTCStream({
     }
   }, []);
 
-  useEffect(() => {
-    if (!enabled || !canControl || !controlEnabled) return;
-    let rafId = 0;
-    const flushMouseLoop = () => {
-      if (pendingMouseDxRef.current !== 0 || pendingMouseDyRef.current !== 0) {
-        const ix = Math.trunc(pendingMouseDxRef.current);
-        const iy = Math.trunc(pendingMouseDyRef.current);
-        if (ix !== 0 || iy !== 0) {
-          pendingMouseDxRef.current -= ix;
-          pendingMouseDyRef.current -= iy;
-          sendMouseDeltaDirect(ix, iy);
-        }
+  const queueMouseDelta = useCallback(
+    (dx: number, dy: number) => {
+      if (!canSendInputRef.current) return;
+      const ndx = Number(dx);
+      const ndy = Number(dy);
+      if (!Number.isFinite(ndx) || !Number.isFinite(ndy)) return;
+      pendingMouseDxRef.current += ndx;
+      pendingMouseDyRef.current += ndy;
+      const ix = Math.trunc(pendingMouseDxRef.current);
+      const iy = Math.trunc(pendingMouseDyRef.current);
+      if (ix !== 0 || iy !== 0) {
+        pendingMouseDxRef.current -= ix;
+        pendingMouseDyRef.current -= iy;
+        sendMouseDeltaDirect(ix, iy);
       }
-      rafId = window.requestAnimationFrame(flushMouseLoop);
-    };
-    rafId = window.requestAnimationFrame(flushMouseLoop);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [enabled, canControl, controlEnabled, sendMouseDeltaDirect]);
-
-  const queueMouseDelta = useCallback((dx: number, dy: number) => {
-    if (!canSendInputRef.current) return;
-    const ndx = Number(dx);
-    const ndy = Number(dy);
-    if (!Number.isFinite(ndx) || !Number.isFinite(ndy)) return;
-    pendingMouseDxRef.current += ndx;
-    pendingMouseDyRef.current += ndy;
-  }, []);
+    },
+    [sendMouseDeltaDirect]
+  );
 
   const sendRaw = useCallback((message: InputMessagePayload) => {
     if (!canSendInputRef.current) return;

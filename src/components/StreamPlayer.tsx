@@ -25,6 +25,7 @@ import type { AdSettings, SessionPhase } from '../../shared/types';
 import { useWebRTCStream } from '../hooks/useWebRTCStream';
 import { soundEngine } from '../utils/soundEngine';
 import { MobileGamepad } from './MobileGamepad';
+import { TelemetryPanel } from './TelemetryPanel';
 import styles from './StreamPlayer.module.css';
 
 interface StreamPlayerProps {
@@ -90,7 +91,6 @@ export function StreamPlayer({
 
   const lastClientPosRef = useRef<{ x: number | null; y: number | null }>({ x: null, y: null });
   const rawPointerSeenRef = useRef(false);
-  const lastLossCueAtRef = useRef(0);
   const [turnPulseCenter, setTurnPulseCenter] = useState(false);
 
   useEffect(() => {
@@ -209,16 +209,6 @@ export function StreamPlayer({
   }, [liveFps, livePingMs, lossPctNum, onMetricsUpdate]);
 
   useEffect(() => {
-    if (lossPctNum >= 4.0) {
-      const now = Date.now();
-      if (now - lastLossCueAtRef.current > 15000) {
-        lastLossCueAtRef.current = now;
-        soundEngine.playPacketLossCue();
-      }
-    }
-  }, [lossPctNum]);
-
-  useEffect(() => {
     if (!canControl || !controlEnabled) {
       lastClientPosRef.current = { x: null, y: null };
       if (document.pointerLockElement === focusLayerRef.current) {
@@ -238,119 +228,81 @@ export function StreamPlayer({
     }
   }, [muted, volume]);
 
-  const resetClientAnchor = useCallback(() => {
-    lastClientPosRef.current = { x: null, y: null };
-  }, []);
-
-  useEffect(() => {
-    const handleFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
-    };
-    const handleLockChange = () => {
-      const locked = document.pointerLockElement === focusLayerRef.current;
-      setPointerLocked(locked);
-      resetClientAnchor();
-    };
-    document.addEventListener('fullscreenchange', handleFsChange);
-    document.addEventListener('pointerlockchange', handleLockChange);
-    return () => {
-      document.removeEventListener('fullscreenchange', handleFsChange);
-      document.removeEventListener('pointerlockchange', handleLockChange);
-    };
-  }, [resetClientAnchor]);
-
-  // Keyboard + Mouse capture (strictly gated by canControl && controlEnabled)
-  useEffect(() => {
-    if (!canControl || !controlEnabled || inputMode !== 'kbm') return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-      if (event.repeat) return;
-      if (inputPhase !== 'connected') return;
-      event.preventDefault();
-      setKeyHeld(event.code, true);
-    };
-
-    const handleKeyUp = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-      event.preventDefault();
-      setKeyHeld(event.code, false);
-    };
-
-    const handleMouseUp = (event: MouseEvent) => {
-      const button = (['left', 'middle', 'right'] as const)[event.button];
-      if (button) setMouseBtnHeld(button, false);
-    };
-
-    const handleBlur = () => {
-      resetClientAnchor();
-      releaseAll();
-    };
-
-    document.addEventListener('keydown', handleKeyDown, true);
-    document.addEventListener('keyup', handleKeyUp, true);
-    document.addEventListener('mouseup', handleMouseUp);
-    window.addEventListener('blur', handleBlur);
-
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown, true);
-      document.removeEventListener('keyup', handleKeyUp, true);
-      document.removeEventListener('mouseup', handleMouseUp);
-      window.removeEventListener('blur', handleBlur);
-    };
-  }, [
+  const controlGateRef = useRef({
     canControl,
     controlEnabled,
     inputMode,
     inputPhase,
-    releaseAll,
-    resetClientAnchor,
+  });
+  controlGateRef.current = {
+    canControl,
+    controlEnabled,
+    inputMode,
+    inputPhase,
+  };
+
+  const controlActionsRef = useRef({
     setKeyHeld,
     setMouseBtnHeld,
-  ]);
-
-  const extractMouseDelta = (event: React.MouseEvent<HTMLDivElement>) => {
-    const locked = document.pointerLockElement === focusLayerRef.current;
-    const native = event.nativeEvent;
-    const hasMovement =
-      typeof native.movementX === 'number' &&
-      typeof native.movementY === 'number' &&
-      Number.isFinite(native.movementX) &&
-      Number.isFinite(native.movementY);
-
-    if (locked && hasMovement) {
-      lastClientPosRef.current = { x: null, y: null };
-      return { dx: native.movementX, dy: native.movementY };
-    }
-
-    if (hasMovement && (native.movementX !== 0 || native.movementY !== 0)) {
-      lastClientPosRef.current = { x: event.clientX, y: event.clientY };
-      return { dx: native.movementX, dy: native.movementY };
-    }
-
-    const { x: lastX, y: lastY } = lastClientPosRef.current;
-    if (lastX === null || lastY === null) {
-      lastClientPosRef.current = { x: event.clientX, y: event.clientY };
-      return { dx: 0, dy: 0 };
-    }
-    const dx = event.clientX - lastX;
-    const dy = event.clientY - lastY;
-    lastClientPosRef.current = { x: event.clientX, y: event.clientY };
-    return { dx, dy };
+    queueMouseDelta,
+    releaseAll,
+    connectInputPeer,
+  });
+  controlActionsRef.current = {
+    setKeyHeld,
+    setMouseBtnHeld,
+    queueMouseDelta,
+    releaseAll,
+    connectInputPeer,
   };
 
   useEffect(() => {
     const layer = focusLayerRef.current;
-    if (!layer || !canControl || !controlEnabled || inputMode !== 'kbm') return;
+    if (!layer) return;
+
+    const handleFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+
+    const handleLockChange = () => {
+      const locked = document.pointerLockElement === layer;
+      setPointerLocked(locked);
+      lastClientPosRef.current = { x: null, y: null };
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const g = controlGateRef.current;
+      if (!g.canControl || !g.controlEnabled || g.inputMode !== 'kbm') return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (event.repeat || g.inputPhase !== 'connected') return;
+      event.preventDefault();
+      controlActionsRef.current.setKeyHeld(event.code, true);
+    };
+
+    const handleKeyUp = (event: KeyboardEvent) => {
+      const g = controlGateRef.current;
+      if (!g.canControl || !g.controlEnabled || g.inputMode !== 'kbm') return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      event.preventDefault();
+      controlActionsRef.current.setKeyHeld(event.code, false);
+    };
+
+    const handleMouseUp = (event: MouseEvent) => {
+      const g = controlGateRef.current;
+      if (!g.canControl || !g.controlEnabled || g.inputMode !== 'kbm') return;
+      const button = (['left', 'middle', 'right'] as const)[event.button];
+      if (button) controlActionsRef.current.setMouseBtnHeld(button, false);
+    };
 
     const handleRawPointer = (event: Event) => {
+      const g = controlGateRef.current;
+      if (!g.canControl || !g.controlEnabled || g.inputMode !== 'kbm') return;
       const pe = event as PointerEvent;
       if (document.pointerLockElement !== layer) return;
       rawPointerSeenRef.current = true;
-      const list =
-        typeof pe.getCoalescedEvents === 'function' ? pe.getCoalescedEvents() : null;
+      const list = typeof pe.getCoalescedEvents === 'function' ? pe.getCoalescedEvents() : null;
       if (list && list.length) {
         let dx = 0;
         let dy = 0;
@@ -358,46 +310,112 @@ export function StreamPlayer({
           dx += item.movementX || 0;
           dy += item.movementY || 0;
         }
-        queueMouseDelta(dx, dy);
+        controlActionsRef.current.queueMouseDelta(dx, dy);
       } else {
-        queueMouseDelta(pe.movementX, pe.movementY);
+        controlActionsRef.current.queueMouseDelta(pe.movementX, pe.movementY);
       }
+    };
+
+    const handleMouseMove = (event: MouseEvent) => {
+      const g = controlGateRef.current;
+      if (!g.canControl || !g.controlEnabled || g.inputMode !== 'kbm') return;
+      if (rawPointerSeenRef.current && document.pointerLockElement === layer) return;
+      const locked = document.pointerLockElement === layer;
+      const hasMovement =
+        typeof event.movementX === 'number' &&
+        typeof event.movementY === 'number' &&
+        Number.isFinite(event.movementX) &&
+        Number.isFinite(event.movementY);
+      if (locked && hasMovement) {
+        lastClientPosRef.current = { x: null, y: null };
+        controlActionsRef.current.queueMouseDelta(event.movementX, event.movementY);
+        return;
+      }
+      if (hasMovement && (event.movementX !== 0 || event.movementY !== 0)) {
+        lastClientPosRef.current = { x: event.clientX, y: event.clientY };
+        controlActionsRef.current.queueMouseDelta(event.movementX, event.movementY);
+        return;
+      }
+      const { x: lastX, y: lastY } = lastClientPosRef.current;
+      lastClientPosRef.current = { x: event.clientX, y: event.clientY };
+      if (lastX === null || lastY === null) return;
+      controlActionsRef.current.queueMouseDelta(event.clientX - lastX, event.clientY - lastY);
+    };
+
+    const handleMouseDown = (event: MouseEvent) => {
+      const g = controlGateRef.current;
+      if (!g.canControl || !g.controlEnabled || g.inputMode !== 'kbm') return;
+      lastClientPosRef.current = { x: event.clientX, y: event.clientY };
+      event.preventDefault();
+      const btn = (['left', 'middle', 'right'] as const)[event.button];
+      if (btn) controlActionsRef.current.setMouseBtnHeld(btn, true);
+    };
+
+    const handleMouseLeave = () => {
+      lastClientPosRef.current = { x: null, y: null };
+    };
+
+    const handleContextMenu = (event: MouseEvent) => {
+      event.preventDefault();
+    };
+
+    const handleLayerClick = async () => {
+      void soundEngine.unlock();
+      lastClientPosRef.current = { x: null, y: null };
+      if (videoRef.current) {
+        setMuted(false);
+        videoRef.current.muted = false;
+        void videoRef.current.play().catch(() => undefined);
+      }
+      const g = controlGateRef.current;
+      if (!g.canControl || !g.controlEnabled || g.inputMode !== 'kbm') return;
+      await controlActionsRef.current.connectInputPeer();
+      try {
+        await (layer.requestPointerLock as (opts?: { unadjustedMovement?: boolean }) => Promise<void>)({
+          unadjustedMovement: true,
+        });
+      } catch {
+        try {
+          await layer.requestPointerLock();
+        } catch {
+          void 0;
+        }
+      }
+    };
+
+    const handleBlur = () => {
+      lastClientPosRef.current = { x: null, y: null };
+      controlActionsRef.current.releaseAll();
     };
 
     layer.addEventListener('pointerrawupdate', handleRawPointer);
+    layer.addEventListener('mousemove', handleMouseMove);
+    layer.addEventListener('mousedown', handleMouseDown);
+    layer.addEventListener('mouseleave', handleMouseLeave);
+    layer.addEventListener('contextmenu', handleContextMenu);
+    layer.addEventListener('click', handleLayerClick);
+    document.addEventListener('keydown', handleKeyDown, true);
+    document.addEventListener('keyup', handleKeyUp, true);
+    document.addEventListener('mouseup', handleMouseUp);
+    document.addEventListener('fullscreenchange', handleFsChange);
+    document.addEventListener('pointerlockchange', handleLockChange);
+    window.addEventListener('blur', handleBlur);
+
     return () => {
       layer.removeEventListener('pointerrawupdate', handleRawPointer);
+      layer.removeEventListener('mousemove', handleMouseMove);
+      layer.removeEventListener('mousedown', handleMouseDown);
+      layer.removeEventListener('mouseleave', handleMouseLeave);
+      layer.removeEventListener('contextmenu', handleContextMenu);
+      layer.removeEventListener('click', handleLayerClick);
+      document.removeEventListener('keydown', handleKeyDown, true);
+      document.removeEventListener('keyup', handleKeyUp, true);
+      document.removeEventListener('mouseup', handleMouseUp);
+      document.removeEventListener('fullscreenchange', handleFsChange);
+      document.removeEventListener('pointerlockchange', handleLockChange);
+      window.removeEventListener('blur', handleBlur);
     };
-  }, [canControl, controlEnabled, inputMode, queueMouseDelta]);
-
-  const capturePointerLock = async () => {
-    const layer = focusLayerRef.current;
-    if (!layer || !canControl || !controlEnabled || inputMode !== 'kbm') return;
-    try {
-      await (layer.requestPointerLock as (opts?: { unadjustedMovement?: boolean }) => Promise<void>)({
-        unadjustedMovement: true,
-      });
-    } catch {
-      try {
-        await layer.requestPointerLock();
-      } catch {
-        // Pointer lock optional
-      }
-    }
-  };
-
-  const handleFocusLayerClick = async () => {
-    soundEngine.unlock();
-    resetClientAnchor();
-    if (videoRef.current) {
-      setMuted(false);
-      videoRef.current.muted = false;
-      void videoRef.current.play().catch(() => undefined);
-    }
-    if (!canControl || !controlEnabled || inputMode !== 'kbm') return;
-    await connectInputPeer();
-    await capturePointerLock();
-  };
+  }, []);
 
   const toggleFullscreen = async () => {
     soundEngine.unlock();
@@ -432,10 +450,6 @@ export function StreamPlayer({
     }
   };
 
-  const totalPkts = telemetry.packetsReceived + telemetry.packetsLost;
-  const cumulativeLossPct =
-    totalPkts > 0 ? ((telemetry.packetsLost / totalPkts) * 100).toFixed(2) : '0.00';
-
   const fpsColorClass =
     liveFps <= 0
       ? styles.metricNeutral
@@ -465,16 +479,6 @@ export function StreamPlayer({
   const controlChannelsOpen =
     controlDiagnostics.inputChannelState === 'open' &&
     controlDiagnostics.mouseChannelState === 'open';
-  const controlPeerColor = controlPeerHealthy
-    ? 'var(--accent-green)'
-    : controlPeerFailed
-      ? 'var(--accent-red)'
-      : 'var(--accent-gold)';
-  const controlChannelsColor = controlChannelsOpen
-    ? 'var(--accent-green)'
-    : controlDiagnostics.lastError
-      ? 'var(--accent-red)'
-      : 'var(--accent-gold)';
 
   const showCenterHint =
     adCompleted &&
@@ -494,6 +498,7 @@ export function StreamPlayer({
           className={styles.videoEl}
           playsInline
           autoPlay
+          disablePictureInPicture
           muted={muted}
         />
 
@@ -502,24 +507,6 @@ export function StreamPlayer({
           className={`${styles.focusLayer} ${
             !canControl || !controlEnabled ? styles.focusLayerWatchOnly : ''
           }`}
-          onClick={() => void handleFocusLayerClick()}
-          onMouseMove={(e) => {
-            if (!canControl || !controlEnabled || inputMode !== 'kbm') return;
-            if (rawPointerSeenRef.current && document.pointerLockElement === focusLayerRef.current) {
-              return;
-            }
-            const { dx, dy } = extractMouseDelta(e);
-            queueMouseDelta(dx, dy);
-          }}
-          onMouseLeave={resetClientAnchor}
-          onMouseDown={(e) => {
-            if (!canControl || !controlEnabled || inputMode !== 'kbm') return;
-            lastClientPosRef.current = { x: e.clientX, y: e.clientY };
-            e.preventDefault();
-            const btn = (['left', 'middle', 'right'] as const)[e.button];
-            if (btn) setMouseBtnHeld(btn, true);
-          }}
-          onContextMenu={(e) => e.preventDefault()}
         />
 
         {showCenterHint && (
@@ -701,104 +688,7 @@ export function StreamPlayer({
               </div>
 
               {showHud && (
-                <div className={styles.hudPanel}>
-                  <div className={styles.hudMetric}>
-                    <span className={styles.hudLabel}>Capture WGC</span>
-                    <span className={styles.hudVal}>
-                      {telemetry.captureMs.toFixed(2)} ms (pico {telemetry.maxCaptureMs}ms)
-                    </span>
-                  </div>
-                  <div className={styles.hudMetric}>
-                    <span className={styles.hudLabel}>Pipe / Encode</span>
-                    <span className={styles.hudVal}>
-                      {telemetry.pipeMs.toFixed(1)} / ~{telemetry.encodeMs.toFixed(1)} ms ({telemetry.actualFps} fps)
-                    </span>
-                  </div>
-                  <div className={styles.hudMetric}>
-                    <span className={styles.hudLabel}>Rede RTT / Jitter</span>
-                    <span className={styles.hudVal}>
-                      {telemetry.rttMs.toFixed(1)} ms · {telemetry.jitterMs.toFixed(2)} ms
-                    </span>
-                  </div>
-                  <div className={styles.hudMetric}>
-                    <span className={styles.hudLabel}>Perda / Decode</span>
-                    <span
-                      className={styles.hudVal}
-                      style={{ color: hasPacketLossAlert ? 'var(--accent-red)' : undefined }}
-                    >
-                      {telemetry.packetsLost} ({cumulativeLossPct}%) · {telemetry.decodeMs.toFixed(2)} ms
-                    </span>
-                  </div>
-                  <div className={styles.hudMetric}>
-                    <span className={styles.hudLabel}>JitterBuffer</span>
-                    <span className={styles.hudVal}>
-                      {telemetry.jitterBufferMs.toFixed(1)} ms (pico {telemetry.maxJitterBufferMs.toFixed(1)}ms)
-                    </span>
-                  </div>
-                  <div className={styles.hudMetric}>
-                    <span className={styles.hudLabel}>Render Delay</span>
-                    <span className={styles.hudVal}>
-                      {telemetry.renderDelayMs.toFixed(1)} ms (pico {telemetry.maxRenderDelayMs.toFixed(1)}ms)
-                    </span>
-                  </div>
-                  <div className={styles.hudMetric}>
-                    <span className={styles.hudLabel}>Pong / Input ACK</span>
-                    <span className={styles.hudVal}>
-                      {telemetry.pongRttMs.toFixed(1)} / {telemetry.inputRttMs.toFixed(1)} ms
-                    </span>
-                  </div>
-                  <div className={styles.hudMetric}>
-                    <span className={styles.hudLabel}>Latência Total</span>
-                    <span className={styles.hudVal} style={{ color: 'var(--accent-gold)' }}>
-                      ~{telemetry.totalPipelineMs.toFixed(1)} ms
-                    </span>
-                  </div>
-                  <div className={styles.hudMetric}>
-                    <span className={styles.hudLabel}>Controle Peer / ICE</span>
-                    <span className={styles.hudVal} style={{ color: controlPeerColor }}>
-                      {controlDiagnostics.connectionState} / {controlDiagnostics.iceConnectionState} ({controlDiagnostics.iceGatheringState})
-                    </span>
-                  </div>
-                  <div className={styles.hudMetric}>
-                    <span className={styles.hudLabel}>Canais input / mouse</span>
-                    <span className={styles.hudVal} style={{ color: controlChannelsColor }}>
-                      {controlDiagnostics.inputChannelState} / {controlDiagnostics.mouseChannelState}
-                    </span>
-                  </div>
-                  <div className={styles.hudMetric}>
-                    <span className={styles.hudLabel}>Rota ICE / Candidatos</span>
-                    <span
-                      className={styles.hudVal}
-                      style={{
-                        color:
-                          controlDiagnostics.routeType === 'direct'
-                            ? 'var(--accent-green)'
-                            : controlDiagnostics.routeType === 'relay'
-                              ? 'var(--accent-gold)'
-                              : undefined,
-                      }}
-                    >
-                      {controlDiagnostics.routeType === 'direct'
-                        ? 'DIRETO'
-                        : controlDiagnostics.routeType === 'relay'
-                          ? 'RELAY'
-                          : 'NEGOCIANDO'}
-                      {controlDiagnostics.selectedPairSummary
-                        ? ` · ${controlDiagnostics.selectedPairSummary}`
-                        : ` · ${controlDiagnostics.sentCandidates} env.`}
-                    </span>
-                  </div>
-                  <div className={styles.hudMetric}>
-                    <span className={styles.hudLabel}>Último erro Controle</span>
-                    <span
-                      className={styles.hudVal}
-                      style={{ color: controlDiagnostics.lastError ? 'var(--accent-red)' : undefined }}
-                      title={controlDiagnostics.lastError || 'Sem erros'}
-                    >
-                      {controlDiagnostics.lastError || 'Sem erros'}
-                    </span>
-                  </div>
-                </div>
+                <TelemetryPanel telemetry={telemetry} controlDiagnostics={controlDiagnostics} />
               )}
             </div>
           </div>

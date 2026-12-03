@@ -1,0 +1,35 @@
+.hudPanel {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background-color: rgba(7, 7, 9, 0.94);
+  border: 1px solid var(--border-subtle);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(110px, auto));
+  gap: 8px 14px;
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.hudMetric {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.hudLabel {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.hudVal {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+@media (max-width: 768px) {
+  .hudPanel {
+    grid-template-columns: repeat(2, minmax(110px, auto));
+  }
+}

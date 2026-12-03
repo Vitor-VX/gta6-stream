@@ -263,7 +263,6 @@ export default function App() {
       setUser((prev) =>
         prev ? { ...prev, passes: res.passes, passInventory: res.passInventory || [] } : prev
       );
-      soundEngine.playJoinQueueCue();
     } catch (err) {
       setNotice({
         kind: 'error',
@@ -320,7 +319,6 @@ export default function App() {
         });
       }
       setTurnAudioBlocked(false);
-      void soundEngine.playTurnClaimedCue();
       navigateTo('/play');
     } catch (err) {
       setNotice({

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
-  Bell,
   Clock,
   Keyboard,
   LogOut,
@@ -14,11 +13,11 @@ import {
 } from 'lucide-react';
 import type { PublicUser, ServerStateSnapshot } from '../../shared/types';
 import { MobileGamepad } from '../components/MobileGamepad';
+import { TelemetryPanel } from '../components/TelemetryPanel';
 import { useStreamSocket, type ControlResetInfo } from '../hooks/useStreamSocket';
 import { useWebRTCStream } from '../hooks/useWebRTCStream';
 import { apiRequest, clearControlSessionAuth } from '../utils/api';
 import { navigateTo } from '../utils/router';
-import { soundEngine } from '../utils/soundEngine';
 import styles from './PlayPage.module.css';
 
 interface PlayPageProps {
@@ -51,6 +50,11 @@ export function PlayPage({
   const timerValueRef = useRef<HTMLSpanElement | null>(null);
   const phaseEndsAtRef = useRef<number | null>(initialPhaseEndsAt);
   const lastClientPosRef = useRef<{ x: number | null; y: number | null }>({ x: null, y: null });
+  const lastTouchPosRef = useRef<{ id: number | null; x: number; y: number }>({
+    id: null,
+    x: 0,
+    y: 0,
+  });
   const rawPointerSeenRef = useRef(false);
   const turnEndedRef = useRef(false);
   const redirectTimerRef = useRef<number | null>(null);
@@ -70,7 +74,6 @@ export function PlayPage({
   const [mobileHintDismissed, setMobileHintDismissed] = useState(false);
   const [telemetryEnabled, setTelemetryEnabled] = useState(false);
   const [showTurnBanner, setShowTurnBanner] = useState(true);
-  const [audioBlockedAlert, setAudioBlockedAlert] = useState(false);
   const [endedMessage, setEndedMessage] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
 
@@ -94,12 +97,32 @@ export function PlayPage({
     videoRef,
   });
 
+  const inputModeRef = useRef<InputMode>(inputMode);
+  inputModeRef.current = inputMode;
+
+  const endedRef = useRef<boolean>(Boolean(endedMessage));
+  endedRef.current = Boolean(endedMessage);
+
+  const inputActionsRef = useRef({
+    setKeyHeld,
+    setMouseBtnHeld,
+    queueMouseDelta,
+    releaseAll,
+  });
+  inputActionsRef.current = {
+    setKeyHeld,
+    setMouseBtnHeld,
+    queueMouseDelta,
+    releaseAll,
+  };
+
   const finishTurnAndRedirect = useCallback(
     (reasonText: string) => {
       if (turnEndedRef.current) return;
       turnEndedRef.current = true;
       phaseEndsAtRef.current = null;
       lastClientPosRef.current = { x: null, y: null };
+      lastTouchPosRef.current = { id: null, x: 0, y: 0 };
 
       releaseAll();
       closeInputChannel();
@@ -116,7 +139,6 @@ export function PlayPage({
         void document.exitFullscreen().catch(() => undefined);
       }
 
-      void soundEngine.playTurnEndedCue();
       setEndedMessage(reasonText);
 
       if (redirectTimerRef.current) {
@@ -190,23 +212,15 @@ export function PlayPage({
   }, [endedMessage, finishTurnAndRedirect]);
 
   useEffect(() => {
-    let active = true;
-    void soundEngine.playTurnClaimedCue().then((played) => {
-      if (active && !played) {
-        setAudioBlockedAlert(true);
-      }
-    });
     const bannerTimer = window.setTimeout(() => {
-      if (active) setShowTurnBanner(false);
-    }, 4000);
+      setShowTurnBanner(false);
+    }, 3800);
     return () => {
-      active = false;
       window.clearTimeout(bannerTimer);
     };
   }, [sessionId]);
 
   useEffect(() => {
-    soundEngine.setMuted(muted);
     if (videoRef.current) {
       videoRef.current.muted = muted;
     }
@@ -219,22 +233,15 @@ export function PlayPage({
     const onFsChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
     };
-    const onLockChange = () => {
-      const locked = document.pointerLockElement === focusLayerRef.current;
-      setPointerLocked(locked);
-      lastClientPosRef.current = { x: null, y: null };
-    };
 
     window.addEventListener('resize', onResize);
     window.addEventListener('orientationchange', onResize);
     document.addEventListener('fullscreenchange', onFsChange);
-    document.addEventListener('pointerlockchange', onLockChange);
 
     return () => {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
       document.removeEventListener('fullscreenchange', onFsChange);
-      document.removeEventListener('pointerlockchange', onLockChange);
     };
   }, []);
 
@@ -243,7 +250,7 @@ export function PlayPage({
       if (redirectTimerRef.current) {
         window.clearTimeout(redirectTimerRef.current);
       }
-      releaseAll();
+      inputActionsRef.current.releaseAll();
       closeInputChannel();
       if (document.pointerLockElement) {
         try {
@@ -253,54 +260,37 @@ export function PlayPage({
         }
       }
     };
-  }, [closeInputChannel, releaseAll]);
+  }, [closeInputChannel]);
 
   useEffect(() => {
-    if (endedMessage || inputMode !== 'kbm') return;
+    const layer = focusLayerRef.current;
+    if (!layer) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (endedRef.current || inputModeRef.current !== 'kbm') return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
       if (event.repeat) return;
       event.preventDefault();
-      setKeyHeld(event.code, true);
+      inputActionsRef.current.setKeyHeld(event.code, true);
     };
 
     const handleKeyUp = (event: KeyboardEvent) => {
+      if (endedRef.current || inputModeRef.current !== 'kbm') return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
       event.preventDefault();
-      setKeyHeld(event.code, false);
+      inputActionsRef.current.setKeyHeld(event.code, false);
     };
 
     const handleMouseUp = (event: MouseEvent) => {
+      if (endedRef.current || inputModeRef.current !== 'kbm') return;
       const button = (['left', 'middle', 'right'] as const)[event.button];
-      if (button) setMouseBtnHeld(button, false);
+      if (button) inputActionsRef.current.setMouseBtnHeld(button, false);
     };
-
-    const handleBlur = () => {
-      lastClientPosRef.current = { x: null, y: null };
-      releaseAll();
-    };
-
-    document.addEventListener('keydown', handleKeyDown, true);
-    document.addEventListener('keyup', handleKeyUp, true);
-    document.addEventListener('mouseup', handleMouseUp);
-    window.addEventListener('blur', handleBlur);
-
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown, true);
-      document.removeEventListener('keyup', handleKeyUp, true);
-      document.removeEventListener('mouseup', handleMouseUp);
-      window.removeEventListener('blur', handleBlur);
-    };
-  }, [endedMessage, inputMode, releaseAll, setKeyHeld, setMouseBtnHeld]);
-
-  useEffect(() => {
-    const layer = focusLayerRef.current;
-    if (!layer || endedMessage || inputMode !== 'kbm') return;
 
     const handleRawPointer = (event: Event) => {
+      if (endedRef.current || inputModeRef.current !== 'kbm') return;
       const pe = event as PointerEvent;
       if (document.pointerLockElement !== layer) return;
       rawPointerSeenRef.current = true;
@@ -312,82 +302,166 @@ export function PlayPage({
           dx += item.movementX || 0;
           dy += item.movementY || 0;
         }
-        queueMouseDelta(dx, dy);
+        inputActionsRef.current.queueMouseDelta(dx, dy);
       } else {
-        queueMouseDelta(pe.movementX, pe.movementY);
+        inputActionsRef.current.queueMouseDelta(pe.movementX, pe.movementY);
       }
+    };
+
+    const handleMouseMove = (event: MouseEvent) => {
+      if (endedRef.current || inputModeRef.current !== 'kbm') return;
+      if (rawPointerSeenRef.current && document.pointerLockElement === layer) {
+        return;
+      }
+      const locked = document.pointerLockElement === layer;
+      const hasMovement =
+        typeof event.movementX === 'number' &&
+        typeof event.movementY === 'number' &&
+        Number.isFinite(event.movementX) &&
+        Number.isFinite(event.movementY);
+
+      if (locked && hasMovement) {
+        lastClientPosRef.current = { x: null, y: null };
+        inputActionsRef.current.queueMouseDelta(event.movementX, event.movementY);
+        return;
+      }
+
+      if (hasMovement && (event.movementX !== 0 || event.movementY !== 0)) {
+        lastClientPosRef.current = { x: event.clientX, y: event.clientY };
+        inputActionsRef.current.queueMouseDelta(event.movementX, event.movementY);
+        return;
+      }
+
+      const { x: lastX, y: lastY } = lastClientPosRef.current;
+      lastClientPosRef.current = { x: event.clientX, y: event.clientY };
+      if (lastX === null || lastY === null) return;
+      inputActionsRef.current.queueMouseDelta(event.clientX - lastX, event.clientY - lastY);
+    };
+
+    const handleMouseDown = (event: MouseEvent) => {
+      if (endedRef.current || inputModeRef.current !== 'kbm') return;
+      lastClientPosRef.current = { x: event.clientX, y: event.clientY };
+      event.preventDefault();
+      const btn = (['left', 'middle', 'right'] as const)[event.button];
+      if (btn) inputActionsRef.current.setMouseBtnHeld(btn, true);
+    };
+
+    const handleMouseLeave = () => {
+      lastClientPosRef.current = { x: null, y: null };
+    };
+
+    const handleTouchStart = (event: TouchEvent) => {
+      if (endedRef.current) return;
+      event.preventDefault();
+      const touch = event.changedTouches[0];
+      if (touch) {
+        lastTouchPosRef.current = { id: touch.identifier, x: touch.clientX, y: touch.clientY };
+      }
+      if (videoRef.current && videoRef.current.paused) {
+        void videoRef.current.play().catch(() => undefined);
+      }
+    };
+
+    const handleTouchMove = (event: TouchEvent) => {
+      if (endedRef.current) return;
+      event.preventDefault();
+      if (inputModeRef.current !== 'kbm') return;
+      for (let i = 0; i < event.changedTouches.length; i += 1) {
+        const touch = event.changedTouches[i];
+        if (touch.identifier === lastTouchPosRef.current.id) {
+          const dx = touch.clientX - lastTouchPosRef.current.x;
+          const dy = touch.clientY - lastTouchPosRef.current.y;
+          lastTouchPosRef.current.x = touch.clientX;
+          lastTouchPosRef.current.y = touch.clientY;
+          inputActionsRef.current.queueMouseDelta(dx * 1.4, dy * 1.4);
+          break;
+        }
+      }
+    };
+
+    const handleTouchEnd = (event: TouchEvent) => {
+      for (let i = 0; i < event.changedTouches.length; i += 1) {
+        if (event.changedTouches[i].identifier === lastTouchPosRef.current.id) {
+          lastTouchPosRef.current = { id: null, x: 0, y: 0 };
+          break;
+        }
+      }
+    };
+
+    const handleContextMenu = (event: MouseEvent) => {
+      event.preventDefault();
+    };
+
+    const handleLayerClick = async () => {
+      setShowTurnBanner(false);
+      lastClientPosRef.current = { x: null, y: null };
+      if (videoRef.current) {
+        videoRef.current.muted = false;
+        setMuted(false);
+        void videoRef.current.play().catch(() => undefined);
+      }
+      if (endedRef.current || inputModeRef.current !== 'kbm') return;
+      try {
+        await (layer.requestPointerLock as (opts?: { unadjustedMovement?: boolean }) => Promise<void>)({
+          unadjustedMovement: true,
+        });
+      } catch {
+        try {
+          await layer.requestPointerLock();
+        } catch {
+          void 0;
+        }
+      }
+    };
+
+    const handleLockChange = () => {
+      const locked = document.pointerLockElement === layer;
+      setPointerLocked(locked);
+      lastClientPosRef.current = { x: null, y: null };
+    };
+
+    const handleBlur = () => {
+      lastClientPosRef.current = { x: null, y: null };
+      lastTouchPosRef.current = { id: null, x: 0, y: 0 };
+      inputActionsRef.current.releaseAll();
     };
 
     layer.addEventListener('pointerrawupdate', handleRawPointer);
+    layer.addEventListener('mousemove', handleMouseMove);
+    layer.addEventListener('mousedown', handleMouseDown);
+    layer.addEventListener('mouseleave', handleMouseLeave);
+    layer.addEventListener('touchstart', handleTouchStart, { passive: false });
+    layer.addEventListener('touchmove', handleTouchMove, { passive: false });
+    layer.addEventListener('touchend', handleTouchEnd, { passive: false });
+    layer.addEventListener('touchcancel', handleTouchEnd, { passive: false });
+    layer.addEventListener('contextmenu', handleContextMenu);
+    layer.addEventListener('click', handleLayerClick);
+    document.addEventListener('keydown', handleKeyDown, true);
+    document.addEventListener('keyup', handleKeyUp, true);
+    document.addEventListener('mouseup', handleMouseUp);
+    document.addEventListener('pointerlockchange', handleLockChange);
+    window.addEventListener('blur', handleBlur);
+
     return () => {
       layer.removeEventListener('pointerrawupdate', handleRawPointer);
+      layer.removeEventListener('mousemove', handleMouseMove);
+      layer.removeEventListener('mousedown', handleMouseDown);
+      layer.removeEventListener('mouseleave', handleMouseLeave);
+      layer.removeEventListener('touchstart', handleTouchStart);
+      layer.removeEventListener('touchmove', handleTouchMove);
+      layer.removeEventListener('touchend', handleTouchEnd);
+      layer.removeEventListener('touchcancel', handleTouchEnd);
+      layer.removeEventListener('contextmenu', handleContextMenu);
+      layer.removeEventListener('click', handleLayerClick);
+      document.removeEventListener('keydown', handleKeyDown, true);
+      document.removeEventListener('keyup', handleKeyUp, true);
+      document.removeEventListener('mouseup', handleMouseUp);
+      document.removeEventListener('pointerlockchange', handleLockChange);
+      window.removeEventListener('blur', handleBlur);
     };
-  }, [endedMessage, inputMode, queueMouseDelta]);
-
-  const extractMouseDelta = (event: React.MouseEvent<HTMLDivElement>) => {
-    const locked = document.pointerLockElement === focusLayerRef.current;
-    const native = event.nativeEvent;
-    const hasMovement =
-      typeof native.movementX === 'number' &&
-      typeof native.movementY === 'number' &&
-      Number.isFinite(native.movementX) &&
-      Number.isFinite(native.movementY);
-
-    if (locked && hasMovement) {
-      lastClientPosRef.current = { x: null, y: null };
-      return { dx: native.movementX, dy: native.movementY };
-    }
-
-    if (hasMovement && (native.movementX !== 0 || native.movementY !== 0)) {
-      lastClientPosRef.current = { x: event.clientX, y: event.clientY };
-      return { dx: native.movementX, dy: native.movementY };
-    }
-
-    const { x: lastX, y: lastY } = lastClientPosRef.current;
-    if (lastX === null || lastY === null) {
-      lastClientPosRef.current = { x: event.clientX, y: event.clientY };
-      return { dx: 0, dy: 0 };
-    }
-    const dx = event.clientX - lastX;
-    const dy = event.clientY - lastY;
-    lastClientPosRef.current = { x: event.clientX, y: event.clientY };
-    return { dx, dy };
-  };
-
-  const handleUnlockAudio = async () => {
-    const ok = await soundEngine.unlock();
-    if (ok) {
-      setAudioBlockedAlert(false);
-      void soundEngine.playTurnClaimedCue();
-    }
-    if (videoRef.current) {
-      setMuted(false);
-      videoRef.current.muted = false;
-      void videoRef.current.play().catch(() => undefined);
-    }
-  };
-
-  const handleStageClick = async () => {
-    setShowTurnBanner(false);
-    await handleUnlockAudio();
-    lastClientPosRef.current = { x: null, y: null };
-    const layer = focusLayerRef.current;
-    if (!layer || inputMode !== 'kbm' || endedMessage) return;
-    try {
-      await (layer.requestPointerLock as (opts?: { unadjustedMovement?: boolean }) => Promise<void>)({
-        unadjustedMovement: true,
-      });
-    } catch {
-      try {
-        await layer.requestPointerLock();
-      } catch {
-        void 0;
-      }
-    }
-  };
+  }, []);
 
   const toggleFullscreen = async () => {
-    await handleUnlockAudio();
     const target = shellRef.current;
     if (!target) return;
     try {
@@ -467,17 +541,6 @@ export function PlayPage({
         </div>
 
         <div className={styles.barRight}>
-          {audioBlockedAlert && (
-            <button
-              type="button"
-              className={`${styles.toolBtn} ${styles.toolBtnWarn}`}
-              onClick={() => void handleUnlockAudio()}
-            >
-              <Bell size={13} />
-              <span>Ativar som</span>
-            </button>
-          )}
-
           <div className={styles.modeSwitch} role="group" aria-label="Modo de controle">
             <button
               type="button"
@@ -513,10 +576,7 @@ export function PlayPage({
           <button
             type="button"
             className={styles.toolBtn}
-            onClick={() => {
-              void handleUnlockAudio();
-              setMuted((m) => !m);
-            }}
+            onClick={() => setMuted((m) => !m)}
             aria-label={muted ? 'Ativar áudio' : 'Silenciar áudio'}
           >
             {muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
@@ -561,33 +621,11 @@ export function PlayPage({
           className={styles.videoEl}
           playsInline
           autoPlay
+          disablePictureInPicture
           muted={muted}
         />
 
-        <div
-          ref={focusLayerRef}
-          className={styles.focusLayer}
-          onClick={() => void handleStageClick()}
-          onMouseMove={(e) => {
-            if (endedMessage || inputMode !== 'kbm') return;
-            if (rawPointerSeenRef.current && document.pointerLockElement === focusLayerRef.current) {
-              return;
-            }
-            const { dx, dy } = extractMouseDelta(e);
-            queueMouseDelta(dx, dy);
-          }}
-          onMouseLeave={() => {
-            lastClientPosRef.current = { x: null, y: null };
-          }}
-          onMouseDown={(e) => {
-            if (endedMessage || inputMode !== 'kbm') return;
-            lastClientPosRef.current = { x: e.clientX, y: e.clientY };
-            e.preventDefault();
-            const btn = (['left', 'middle', 'right'] as const)[e.button];
-            if (btn) setMouseBtnHeld(btn, true);
-          }}
-          onContextMenu={(e) => e.preventDefault()}
-        />
+        <div ref={focusLayerRef} className={styles.focusLayer} />
 
         {showTurnBanner && !endedMessage && (
           <div className={styles.turnBanner} role="status">
@@ -604,17 +642,13 @@ export function PlayPage({
         )}
 
         {telemetryEnabled && !endedMessage && (
-          <div className={styles.telemetryStrip} aria-label="Telemetria opcional">
-            <span>{liveFps > 0 ? `${liveFps} FPS` : '-- FPS'}</span>
-            <span>{livePingMs > 0 ? `${livePingMs} ms` : '-- ms'}</span>
-            <span>Perda {(telemetry.packetLossPct || 0).toFixed(1)}%</span>
-            <span>
-              {controlDiagnostics.routeType === 'direct'
-                ? 'ICE Direto'
-                : controlDiagnostics.routeType === 'relay'
-                  ? 'ICE TURN'
-                  : `ICE ${controlDiagnostics.iceConnectionState}`}
-            </span>
+          <div className={styles.telemetryBox}>
+            <div className={styles.telemetryStrip} aria-label="Resumo de FPS e Ping">
+              <span>{liveFps > 0 ? `${liveFps} FPS` : '-- FPS'}</span>
+              <span>{livePingMs > 0 ? `${livePingMs} ms` : '-- ms'}</span>
+              <span>Perda {(telemetry.packetLossPct || 0).toFixed(1)}%</span>
+            </div>
+            <TelemetryPanel telemetry={telemetry} controlDiagnostics={controlDiagnostics} />
           </div>
         )}
 
@@ -637,7 +671,11 @@ export function PlayPage({
             onFirstTouch={() => {
               setShowTurnBanner(false);
               setMobileHintDismissed(true);
-              void handleUnlockAudio();
+              if (videoRef.current) {
+                setMuted(false);
+                videoRef.current.muted = false;
+                void videoRef.current.play().catch(() => undefined);
+              }
             }}
           />
         )}
@@ -652,7 +690,11 @@ export function PlayPage({
           onFirstTouch={() => {
             setShowTurnBanner(false);
             setMobileHintDismissed(true);
-            void handleUnlockAudio();
+            if (videoRef.current) {
+              setMuted(false);
+              videoRef.current.muted = false;
+              void videoRef.current.play().catch(() => undefined);
+            }
           }}
         />
       )}
