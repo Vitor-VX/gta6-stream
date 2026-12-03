@@ -60,6 +60,10 @@ export default function App() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [mobileTab, setMobileTab] = useState<SidebarTab>('chat');
   const [turnAudioBlocked, setTurnAudioBlocked] = useState(false);
+  const handleUnlockTurnAudio = useCallback(() => {
+    setTurnAudioBlocked(false);
+    void soundEngine.playTurnReadyCue();
+  }, []);
 
   const prevGracePlayerRef = useRef<string | null>(null);
 
@@ -449,10 +453,7 @@ export default function App() {
             activeUsername={state?.session.activeUsername ?? null}
             sessionPhase={state?.session.phase ?? 'idle'}
             turnAudioBlocked={turnAudioBlocked}
-            onUnlockTurnAudio={() => {
-              setTurnAudioBlocked(false);
-              void soundEngine.playTurnReadyCue();
-            }}
+            onUnlockTurnAudio={handleUnlockTurnAudio}
             adSettings={state?.adSettings}
           />
 

@@ -107,10 +107,12 @@ function applyLowBufferHint(pc: RTCPeerConnection | null): void {
         playoutDelayHint?: number;
       };
       if ('jitterBufferTarget' in r) {
-        r.jitterBufferTarget = 30;
+        // Request the browser's minimum safe buffering for interactive play.
+        // This is a hint, not a guarantee: network recovery can require more.
+        r.jitterBufferTarget = 0;
       }
       if ('playoutDelayHint' in r) {
-        r.playoutDelayHint = 0.03;
+        r.playoutDelayHint = 0;
       }
     } catch {
       // ignore unsupported browser property
@@ -1014,29 +1016,10 @@ export function useWebRTCStream({
     const stream = new MediaStream();
     const videoEl = videoRef.current;
     if (videoEl) {
-      if ('playoutDelayHint' in videoEl) {
-        (videoEl as HTMLVideoElement & { playoutDelayHint?: number }).playoutDelayHint = 0.03;
-      }
       videoEl.srcObject = stream;
     }
 
     peer.ontrack = (event) => {
-      if (event.receiver) {
-        try {
-          const r = event.receiver as RTCRtpReceiver & {
-            jitterBufferTarget?: number | null;
-            playoutDelayHint?: number;
-          };
-          if ('jitterBufferTarget' in r) {
-            r.jitterBufferTarget = 30;
-          }
-          if ('playoutDelayHint' in r) {
-            r.playoutDelayHint = 0.03;
-          }
-        } catch {
-          // ignore
-        }
-      }
       applyLowBufferHint(peer);
 
       const targetStream = event.streams && event.streams[0] ? event.streams[0] : stream;
@@ -1139,6 +1122,7 @@ export function useWebRTCStream({
     if (!enabled || !telemetryEnabled || !videoEl || !('requestVideoFrameCallback' in videoEl)) return;
     let active = true;
     let cbId = 0;
+    let sampleTimer = 0;
 
     const onFrame: VideoFrameRequestCallback = (_now, metadata) => {
       if (!active) return;
@@ -1150,12 +1134,23 @@ export function useWebRTCStream({
           diff
         );
       }
-      cbId = videoEl.requestVideoFrameCallback(onFrame);
+      // Sample four frames per second instead of scheduling JS for every frame.
+      sampleTimer = window.setTimeout(() => {
+        if (active && !document.hidden) cbId = videoEl.requestVideoFrameCallback(onFrame);
+      }, 250);
     };
 
+    const resume = () => {
+      window.clearTimeout(sampleTimer);
+      videoEl.cancelVideoFrameCallback(cbId);
+      if (!document.hidden) cbId = videoEl.requestVideoFrameCallback(onFrame);
+    };
+    document.addEventListener('visibilitychange', resume);
     cbId = videoEl.requestVideoFrameCallback(onFrame);
     return () => {
       active = false;
+      window.clearTimeout(sampleTimer);
+      document.removeEventListener('visibilitychange', resume);
       if ('cancelVideoFrameCallback' in videoEl && cbId) {
         videoEl.cancelVideoFrameCallback(cbId);
       }
@@ -1164,12 +1159,19 @@ export function useWebRTCStream({
 
   useEffect(() => {
     if (!enabled || !telemetryEnabled) return;
+    let active = true;
+    let metricsPending = false;
+    let statsPending = false;
+    const metricsAbort = new AbortController();
 
     const metricsTimer = window.setInterval(async () => {
+      if (document.hidden || metricsPending) return;
+      metricsPending = true;
       try {
-        const res = await fetch('/api/metrics');
+        const res = await fetch('/api/metrics', { signal: metricsAbort.signal });
         if (!res.ok) return;
         const m = (await res.json()) as StreamMetricsSnapshot;
+        if (!active) return;
         telemetryRef.current.captureMs = m.captureMs ?? 0;
         telemetryRef.current.maxCaptureMs = m.maxCaptureMs ?? 0;
         telemetryRef.current.pipeMs = m.pipeWriteMs ?? 0;
@@ -1178,10 +1180,13 @@ export function useWebRTCStream({
         telemetryRef.current.actualFps = m.actualFps ?? 0;
       } catch {
         // ignore transient metrics error
+      } finally {
+        metricsPending = false;
       }
-    }, 1000);
+    }, 2000);
 
     const pingTimer = window.setInterval(() => {
+      if (document.hidden) return;
       const dc = inputChannelRef.current;
       if (dc && dc.readyState === 'open') {
         const now = performance.now();
@@ -1194,13 +1199,16 @@ export function useWebRTCStream({
     }, 1000);
 
     const statsTimer = window.setInterval(async () => {
+      if (document.hidden || statsPending) return;
       if (inputPeerRef.current) {
         void inspectSelectedCandidatePair(inputPeerRef.current);
       }
       const pc = videoPeerRef.current;
       if (!pc) return;
+      statsPending = true;
       try {
         const stats = await pc.getStats();
+        if (!active || videoPeerRef.current !== pc) return;
         let nextRtt = telemetryRef.current.rttMs;
         let nextJitter = telemetryRef.current.jitterMs;
         let nextLost = telemetryRef.current.packetsLost;
@@ -1280,10 +1288,14 @@ export function useWebRTCStream({
         telemetryRef.current.totalPipelineMs = totalPipeline;
       } catch {
         // ignore stats error
+      } finally {
+        statsPending = false;
       }
     }, 1000);
 
     return () => {
+      active = false;
+      metricsAbort.abort();
       window.clearInterval(metricsTimer);
       window.clearInterval(pingTimer);
       window.clearInterval(statsTimer);

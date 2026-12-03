@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Bell,
@@ -44,7 +44,7 @@ type InputMode = 'kbm' | 'mobile';
 const ENV_MONETAG_ZONE_ID = (import.meta.env.VITE_MONETAG_ZONE_ID || '').trim();
 const ENV_MONETAG_SCRIPT_URL = (import.meta.env.VITE_MONETAG_SCRIPT_URL || '').trim();
 
-export function StreamPlayer({
+export const StreamPlayer = memo(function StreamPlayer({
   gateVerified,
   socketConnected,
   onlineCount,
@@ -752,4 +752,4 @@ export function StreamPlayer({
       </div>
     </section>
   );
-}
+});
