@@ -956,9 +956,15 @@ export function createApiRouter(): Router {
           ...(normalizedOfferIce.length > 0 ? { iceServers: normalizedOfferIce } : {}),
         });
       } catch (err) {
+        console.error("[ERRO DETALHADO DO FETCH]:", err.cause || err);
+
         clearTimeout(timeout);
         const message = err instanceof Error ? err.message : 'Falha na sinalização WebRTC.';
         res.status(503).json({ ok: false, error: message });
+
+        // clearTimeout(timeout);
+        // const message = err instanceof Error ? err.message : 'Falha na sinalização WebRTC.';
+        // res.status(503).json({ ok: false, error: message });
       }
     }
   );
