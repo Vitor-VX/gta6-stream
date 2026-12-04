@@ -707,9 +707,16 @@
         forceReceiverZeroBuffer(extraReceiver);
         if (!peer || typeof peer.getReceivers !== 'function') return;
         var receivers = peer.getReceivers();
-        for (var i = 0; i < receivers.length; i += 1) {
-          forceReceiverZeroBuffer(receivers[i]);
-        }
+        receivers.forEach(function (receiver) {
+          if (receiver.track && receiver.track.kind === 'video') {
+            forceReceiverZeroBuffer(receiver);
+          }
+        });
+        receivers.forEach(function (receiver) {
+          if (!receiver.track || receiver.track.kind !== 'video') {
+            forceReceiverZeroBuffer(receiver);
+          }
+        });
       }
 
       // ---------- Direct Input Senders (zero setTimeout / rAF) ----------

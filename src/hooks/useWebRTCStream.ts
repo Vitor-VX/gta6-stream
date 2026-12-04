@@ -125,9 +125,17 @@ function forceReceiverZeroBuffer(receiver: RTCRtpReceiver | null | undefined): v
 function applyLowBufferHint(pc: RTCPeerConnection | null, extraReceiver?: RTCRtpReceiver): void {
   forceReceiverZeroBuffer(extraReceiver);
   if (!pc || typeof pc.getReceivers !== 'function') return;
-  for (const receiver of pc.getReceivers()) {
-    forceReceiverZeroBuffer(receiver);
-  }
+  const receivers = pc.getReceivers();
+  receivers.forEach((receiver) => {
+    if (receiver.track?.kind === 'video') {
+      forceReceiverZeroBuffer(receiver);
+    }
+  });
+  receivers.forEach((receiver) => {
+    if (receiver.track?.kind !== 'video') {
+      forceReceiverZeroBuffer(receiver);
+    }
+  });
 }
 
 async function probeWhepEndpoint(url: string): Promise<boolean> {
