@@ -6,8 +6,22 @@
     name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
   />
-  <title>Ludora · Teste Puro WHEP + WebSocket</title>
+  <title>Ludora · Teste Direto HTML (WHEP + Controle + Telemetria)</title>
   <style>
+    :root {
+      --bg-void: #09090b;
+      --bg-panel: #111114;
+      --bg-elevated: #18181d;
+      --border: #26262e;
+      --text-primary: #fafafa;
+      --text-secondary: #a1a1aa;
+      --text-muted: #71717a;
+      --accent-orange: #ff5a1f;
+      --accent-green: #10b981;
+      --accent-gold: #f59e0b;
+      --accent-red: #ef4444;
+    }
+
     * {
       box-sizing: border-box;
       touch-action: none;
@@ -23,65 +37,118 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background: #09090b;
-      color: #f4f4f5;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      background: var(--bg-void);
+      color: var(--text-primary);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       touch-action: none;
       user-select: none;
       -webkit-user-select: none;
     }
 
-    .root {
+    .tabular {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .app-shell {
       display: flex;
       flex-direction: column;
       width: 100%;
       height: 100%;
+      background: var(--bg-void);
     }
 
-    .bar {
+    .top-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 8px;
       padding: 6px 10px;
-      background: #111114;
-      border-bottom: 1px solid #26262e;
-      font-size: 12px;
-      line-height: 1.2;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
       flex-shrink: 0;
       flex-wrap: wrap;
     }
 
-    .stats {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-
-    .actions {
+    .bar-group {
       display: flex;
       align-items: center;
       gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      color: var(--text-primary);
+    }
+
+    .brand-tag {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent-orange);
+    }
+
+    .diag-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent-gold);
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .mode-switch {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      background: var(--bg-void);
     }
 
     .btn {
-      background: #18181d;
-      color: #f4f4f5;
-      border: 1px solid #2e2e38;
-      padding: 4px 10px;
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      border: 1px solid var(--border);
+      padding: 5px 10px;
       font-size: 12px;
+      font-weight: 600;
       font-family: inherit;
       cursor: pointer;
     }
 
-    .btn:active {
-      background: #ff5a1f;
-      color: #09090b;
-      border-color: #ff5a1f;
+    .mode-switch .btn {
+      border: 0;
+      background: transparent;
+      color: var(--text-secondary);
     }
 
-    .stage {
+    .mode-switch .btn.active {
+      background: var(--accent-orange);
+      color: #09090b;
+    }
+
+    .btn.active-toggle {
+      border-color: var(--accent-orange);
+      color: var(--accent-orange);
+    }
+
+    .btn.danger {
+      border-color: rgba(239, 68, 68, 0.5);
+      color: var(--accent-red);
+    }
+
+    .stage-wrap {
       position: relative;
       flex: 1 1 auto;
       min-height: 0;
@@ -89,243 +156,536 @@
       overflow: hidden;
     }
 
-    video {
+    .video-el {
       display: block;
       width: 100%;
       height: 100%;
       object-fit: contain;
       background: #000;
       pointer-events: none;
+      transform: translateZ(0);
     }
 
-    .mouse-surface {
+    .focus-layer {
       position: absolute;
       inset: 0;
       z-index: 2;
       cursor: crosshair;
     }
 
-    .controls-row {
+    .center-hint {
       position: absolute;
-      left: 12px;
-      right: 12px;
-      bottom: 12px;
-      z-index: 3;
-      display: flex;
-      align-items: flex-end;
-      justify-content: space-between;
-      gap: 12px;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 4;
+      padding: 8px 14px;
+      background: rgba(9, 9, 11, 0.88);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--text-primary);
       pointer-events: none;
+      text-align: center;
+      max-width: 90%;
     }
 
-    .pad-group {
-      display: grid;
-      grid-template-columns: repeat(3, 52px);
-      grid-template-rows: repeat(2, 48px);
+    .telemetry-wrap {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      z-index: 6;
+      display: flex;
+      flex-direction: column;
       gap: 6px;
-      pointer-events: auto;
+      pointer-events: none;
+      max-width: calc(100% - 20px);
     }
 
-    .action-group {
+    .perf-strip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 10px;
+      background: rgba(9, 9, 11, 0.88);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      width: fit-content;
+      flex-wrap: wrap;
+    }
+
+    .perf-sep {
+      width: 1px;
+      height: 12px;
+      background: var(--border);
+      display: inline-block;
+    }
+
+    .hud-panel {
       display: grid;
-      grid-template-columns: repeat(2, 68px);
-      grid-template-rows: repeat(2, 48px);
-      gap: 6px;
-      pointer-events: auto;
+      grid-template-columns: repeat(2, minmax(170px, 1fr));
+      gap: 6px 14px;
+      padding: 8px 10px;
+      background: rgba(9, 9, 11, 0.9);
+      border: 1px solid var(--border);
+      font-size: 11px;
     }
 
-    .ctrl-btn {
+    @media (max-width: 640px) {
+      .hud-panel {
+        grid-template-columns: 1fr;
+        font-size: 10px;
+        gap: 3px 8px;
+      }
+      .hide-xs {
+        display: none;
+      }
+    }
+
+    .hud-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .hud-label {
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .hud-val {
+      color: var(--text-primary);
+      font-weight: 600;
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .gamepad-canvas-overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 5;
+      display: block;
+    }
+
+    .gamepad-dock {
+      width: 100%;
+      height: 225px;
+      flex-shrink: 0;
+      background: #0c0c0f;
+      border-top: 1px solid var(--border);
+      position: relative;
+    }
+
+    .gamepad-canvas-dock {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .chooser-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      background: var(--bg-void);
       display: flex;
       align-items: center;
       justify-content: center;
-      background: rgba(17, 17, 20, 0.78);
-      border: 1px solid #3f3f4a;
-      color: #f4f4f5;
-      font-size: 12px;
+      padding: 20px;
+    }
+
+    .chooser-card {
+      width: 100%;
+      max-width: 460px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .chooser-title {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 800;
+    }
+
+    .chooser-sub {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.45;
+      color: var(--text-secondary);
+    }
+
+    .chooser-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    @media (max-width: 460px) {
+      .chooser-actions {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .choice-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+      padding: 14px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+      cursor: pointer;
+      text-align: left;
+      font-family: inherit;
+    }
+
+    .choice-btn:hover,
+    .choice-btn:active {
+      border-color: var(--accent-orange);
+    }
+
+    .choice-title {
+      font-size: 15px;
       font-weight: 700;
     }
 
-    .ctrl-btn.active {
-      background: rgba(255, 90, 31, 0.9);
-      border-color: #ff5a1f;
-      color: #09090b;
-    }
-
-    .spacer {
-      pointer-events: none;
+    .choice-desc {
+      font-size: 12px;
+      color: var(--text-secondary);
+      line-height: 1.35;
     }
   </style>
 </head>
 <body>
-  <div class="root">
-    <header class="bar">
-      <div class="stats">
-        <span id="wsStatus">WS: conectando...</span>
-        <span id="whepStatus">WHEP: conectando...</span>
-        <span id="pingLog">RTT: -- ms</span>
-        <span id="inputLog">Inputs: 0</span>
+  <div id="chooserScreen" class="chooser-screen">
+    <div class="chooser-card">
+      <div class="brand-tag">LUDORA · AMBIENTE DIRETO SEM AUTH / SEM FILA</div>
+      <h1 class="chooser-title">Como você vai controlar agora?</h1>
+      <p class="chooser-sub">
+        Escolha entre PC (Mouse + Teclado com Pointer Lock) ou Mobile (DualSense na tela) para
+        abrir o vídeo WHEP, o canal WebRTC de controle e todas as métricas de latência.
+      </p>
+      <div class="chooser-actions">
+        <button type="button" id="pickPcBtn" class="choice-btn">
+          <span class="choice-title">PC · Mouse e Teclado</span>
+          <span class="choice-desc">Clique na imagem para travar o mouse e jogar direto.</span>
+        </button>
+        <button type="button" id="pickMobileBtn" class="choice-btn">
+          <span class="choice-title">Mobile · DualSense</span>
+          <span class="choice-desc">Analógicos e botões virtuais direto no canvas touch.</span>
+        </button>
       </div>
-      <div class="actions">
-        <button type="button" class="btn" id="audioBtn">Som: Mudo</button>
-        <button type="button" class="btn" id="reconnectBtn">Reconectar</button>
+    </div>
+  </div>
+
+  <div id="appShell" class="app-shell">
+    <header class="top-bar">
+      <div class="bar-group">
+        <span class="brand">LUDORA</span>
+        <span class="brand-tag">TESTE PURO</span>
+        <span class="diag-chip tabular">
+          <span id="ctrlDot" class="dot"></span>
+          <span id="ctrlBadgeText">Peer new · ICE new</span>
+        </span>
+      </div>
+
+      <div class="bar-group">
+        <div class="mode-switch" role="group" aria-label="Modo de controle">
+          <button type="button" id="modePcBtn" class="btn">PC</button>
+          <button type="button" id="modeMobileBtn" class="btn">DualSense</button>
+        </div>
+
+        <button type="button" id="audioBtn" class="btn">Áudio: ON</button>
+        <button type="button" id="telemetryBtn" class="btn active-toggle">Telemetria: ON</button>
+        <button type="button" id="fullscreenBtn" class="btn hide-xs">Tela cheia</button>
+        <button type="button" id="reconnectBtn" class="btn">Reconectar</button>
       </div>
     </header>
 
-    <main class="stage">
-      <video id="whepVideo" autoplay playsinline muted disablepictureinpicture></video>
+    <main id="stageWrap" class="stage-wrap">
+      <video id="whepVideo" class="video-el" autoplay playsinline disablepictureinpicture></video>
+      <div id="focusLayer" class="focus-layer"></div>
 
-      <div id="mouseSurface" class="mouse-surface" aria-label="Área de controle mouse e toque"></div>
+      <div id="centerHint" class="center-hint">
+        Clique na imagem para capturar o mouse · Esc libera
+      </div>
 
-      <div class="controls-row">
-        <div class="pad-group">
-          <div class="spacer"></div>
-          <div class="ctrl-btn" data-kind="key" data-code="KeyW">W</div>
-          <div class="spacer"></div>
-          <div class="ctrl-btn" data-kind="key" data-code="KeyA">A</div>
-          <div class="ctrl-btn" data-kind="key" data-code="KeyS">S</div>
-          <div class="ctrl-btn" data-kind="key" data-code="KeyD">D</div>
+      <div id="telemetryWrap" class="telemetry-wrap">
+        <div class="perf-strip tabular">
+          <span id="stripFps">-- FPS</span>
+          <span class="perf-sep"></span>
+          <span id="stripPing">-- ms</span>
+          <span class="perf-sep"></span>
+          <span id="stripWsRtt">WS RTT: -- ms</span>
+          <span class="perf-sep"></span>
+          <span id="stripWhep">WHEP: idle</span>
+          <span id="stripLossWrap" class="hidden">
+            <span class="perf-sep"></span>
+            <span id="stripLoss" style="color: var(--accent-red)">Perda 0.0%</span>
+          </span>
         </div>
 
-        <div class="action-group">
-          <div class="ctrl-btn" data-kind="key" data-code="Space">PULAR</div>
-          <div class="ctrl-btn" data-kind="key" data-code="ShiftLeft">CORRER</div>
-          <div class="ctrl-btn" data-kind="mouse" data-button="2">MIRAR</div>
-          <div class="ctrl-btn" data-kind="mouse" data-button="0">ATIRAR</div>
+        <div id="hudPanel" class="hud-panel tabular">
+          <div class="hud-row">
+            <span class="hud-label">Capture WGC</span>
+            <span id="mCapture" class="hud-val">0.00 ms (pico 0ms)</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">Pipe / Encode</span>
+            <span id="mPipe" class="hud-val">0.0 / ~0.0 ms (0 fps)</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">Rede RTT / Jitter</span>
+            <span id="mRtt" class="hud-val">0.0 ms · 0.00 ms</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">Perda / Decode</span>
+            <span id="mLossDecode" class="hud-val">0 (0.00%) · 0.00 ms</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">JitterBuffer</span>
+            <span id="mJb" class="hud-val">0.0 ms (pico 0.0ms)</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">Render Delay</span>
+            <span id="mRender" class="hud-val">0.0 ms (pico 0.0ms)</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">Pong / Input ACK</span>
+            <span id="mPongAck" class="hud-val">0.0 / 0.0 ms</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">Latência Total</span>
+            <span id="mTotal" class="hud-val" style="color: var(--accent-gold)">~0.0 ms</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">Controle Peer / ICE</span>
+            <span id="mPeerIce" class="hud-val">new / new (new)</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">Canais input / mouse</span>
+            <span id="mChannels" class="hud-val">closed / closed</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">Rota ICE / Candidatos</span>
+            <span id="mRoute" class="hud-val">NEGOCIANDO · 0 env.</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">Último erro Controle</span>
+            <span id="mErr" class="hud-val">Sem erros</span>
+          </div>
         </div>
       </div>
+
+      <canvas id="padOverlayCanvas" class="gamepad-canvas-overlay hidden"></canvas>
     </main>
+
+    <div id="padDockWrap" class="gamepad-dock hidden">
+      <canvas id="padDockCanvas" class="gamepad-canvas-dock"></canvas>
+    </div>
   </div>
 
   <script>
     (function () {
       'use strict';
 
+      var BACKEND_ORIGIN = 'https://trediogold.online';
+      var FALLBACK_ICE = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+      var VIDEO_ICE = [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' }
+      ];
+      var MOUSE_PKT_DELTA = 1;
+      var MOUSE_PKT_DELTA_TS = 6;
+      var STICK_DEADZONE = 0.06;
+
+      // DOM refs
+      var chooserScreen = document.getElementById('chooserScreen');
+      var pickPcBtn = document.getElementById('pickPcBtn');
+      var pickMobileBtn = document.getElementById('pickMobileBtn');
+      var appShell = document.getElementById('appShell');
+      var stageWrap = document.getElementById('stageWrap');
       var videoEl = document.getElementById('whepVideo');
-      var mouseSurface = document.getElementById('mouseSurface');
-      var wsStatusEl = document.getElementById('wsStatus');
-      var whepStatusEl = document.getElementById('whepStatus');
-      var pingLogEl = document.getElementById('pingLog');
-      var inputLogEl = document.getElementById('inputLog');
+      var focusLayer = document.getElementById('focusLayer');
+      var centerHint = document.getElementById('centerHint');
+      var padOverlayCanvas = document.getElementById('padOverlayCanvas');
+      var padDockWrap = document.getElementById('padDockWrap');
+      var padDockCanvas = document.getElementById('padDockCanvas');
+
+      var modePcBtn = document.getElementById('modePcBtn');
+      var modeMobileBtn = document.getElementById('modeMobileBtn');
       var audioBtn = document.getElementById('audioBtn');
+      var telemetryBtn = document.getElementById('telemetryBtn');
+      var fullscreenBtn = document.getElementById('fullscreenBtn');
       var reconnectBtn = document.getElementById('reconnectBtn');
-      var ctrlButtons = document.querySelectorAll('.ctrl-btn');
+
+      var telemetryWrap = document.getElementById('telemetryWrap');
+      var ctrlDot = document.getElementById('ctrlDot');
+      var ctrlBadgeText = document.getElementById('ctrlBadgeText');
+      var stripFps = document.getElementById('stripFps');
+      var stripPing = document.getElementById('stripPing');
+      var stripWsRtt = document.getElementById('stripWsRtt');
+      var stripWhep = document.getElementById('stripWhep');
+      var stripLossWrap = document.getElementById('stripLossWrap');
+      var stripLoss = document.getElementById('stripLoss');
+
+      var mCapture = document.getElementById('mCapture');
+      var mPipe = document.getElementById('mPipe');
+      var mRtt = document.getElementById('mRtt');
+      var mLossDecode = document.getElementById('mLossDecode');
+      var mJb = document.getElementById('mJb');
+      var mRender = document.getElementById('mRender');
+      var mPongAck = document.getElementById('mPongAck');
+      var mTotal = document.getElementById('mTotal');
+      var mPeerIce = document.getElementById('mPeerIce');
+      var mChannels = document.getElementById('mChannels');
+      var mRoute = document.getElementById('mRoute');
+      var mErr = document.getElementById('mErr');
+
+      // Runtime state (no framework, direct mutable objects)
+      var started = false;
+      var inputMode = 'kbm';
+      var telemetryEnabled = true;
+      var muted = false;
+      var whepStatus = 'idle';
 
       var ws = null;
-      var pc = null;
-      var seq = 1;
-      var inputCount = 0;
-      var pingIntervalId = null;
-      var reconnectWsTimer = null;
-      var reconnectWhepTimer = null;
+      var wsReconnectTimer = null;
 
-      var lastMouseX = null;
-      var lastMouseY = null;
-      var activeTouchId = null;
-      var lastTouchX = 0;
-      var lastTouchY = 0;
+      var videoPeer = null;
+      var videoReconnectTimer = null;
 
-      var BACKEND_ORIGIN = 'https://trediogold.online';
-      var CONTROL_TOKEN_FALLBACK = 'test-control-token';
+      var controlPeer = null;
+      var inputChannel = null;
+      var mouseChannel = null;
+      var controlConnecting = false;
+      var controlSeq = 0;
+      var controlReconnectTimer = null;
+      var disconnectGraceTimer = null;
+      var connectingWatchdogTimer = null;
+      var lastOfferAt = 0;
+      var consecutiveFailures = 0;
+      var offerIceCache = [];
 
-      function getWsUrl() {
-        var proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        return proto + '//' + window.location.host + '/ws';
-      }
+      var pendingQueue = [];
+      var heldKeys = new Set();
+      var heldButtons = new Set();
+      var heldPadButtons = new Set();
 
-      function getControlToken() {
-        try {
-          var params = new URLSearchParams(window.location.search);
-          var fromQuery = params.get('controlToken');
-          if (fromQuery && fromQuery.length >= 10) return fromQuery;
-        } catch (e) {}
-        return CONTROL_TOKEN_FALLBACK;
-      }
+      var mousePktCount = 0;
+      var pendingDx = 0;
+      var pendingDy = 0;
+      var mouseView = new DataView(new ArrayBuffer(13));
+      var lastClientX = null;
+      var lastClientY = null;
+      var rawPointerSeen = false;
+      var activeTouchLookId = null;
+      var lastTouchLookX = 0;
+      var lastTouchLookY = 0;
 
-      function getUserToken() {
-        try {
-          return window.localStorage.getItem('ludora_user_token') || undefined;
-        } catch (e) {
-          return undefined;
-        }
-      }
+      var prevDecode = { time: 0, frames: 0 };
+      var prevJb = { delay: 0, emitted: 0 };
+      var prevPackets = { lost: 0, received: 0, smoothedPct: 0 };
 
-      function sendInputNow(channel, payload) {
-        if (!ws || ws.readyState !== WebSocket.OPEN) return;
-        ws.send(
-          JSON.stringify({
-            type: 'control:input',
-            controlToken: getControlToken(),
-            seq: seq++,
-            channel: channel,
-            payload: payload
-          })
-        );
-        inputCount += 1;
-        inputLogEl.textContent = 'Inputs: ' + inputCount;
-      }
+      var telemetry = {
+        captureMs: 0,
+        maxCaptureMs: 0,
+        pipeMs: 0,
+        encodeMs: 0,
+        actualFps: 0,
+        rttMs: 0,
+        jitterMs: 0,
+        packetsLost: 0,
+        packetsReceived: 0,
+        packetLossPct: 0,
+        decodeMs: 0,
+        jitterBufferMs: 0,
+        maxJitterBufferMs: 0,
+        renderDelayMs: 0,
+        maxRenderDelayMs: 0,
+        pongRttMs: 0,
+        inputRttMs: 0,
+        wsRttMs: 0,
+        totalPipelineMs: 0
+      };
 
-      function connectWebSocket() {
-        if (reconnectWsTimer) {
-          clearTimeout(reconnectWsTimer);
-          reconnectWsTimer = null;
-        }
-        if (ws) {
-          ws.onopen = null;
-          ws.onmessage = null;
-          ws.onclose = null;
-          ws.onerror = null;
-          try {
-            ws.close();
-          } catch (e) {}
-        }
+      var diag = {
+        connectionState: 'new',
+        iceConnectionState: 'new',
+        iceGatheringState: 'new',
+        inputChannelState: 'closed',
+        mouseChannelState: 'closed',
+        sentCandidates: 0,
+        routeType: 'unknown',
+        localCandidateType: null,
+        selectedPairSummary: null,
+        lastError: null
+      };
 
-        wsStatusEl.textContent = 'WS: conectando...';
-        ws = new WebSocket(getWsUrl());
-
-        ws.onopen = function () {
-          wsStatusEl.textContent = 'WS: conectado';
-          ws.send(
-            JSON.stringify({
-              type: 'auth:sync',
-              userToken: getUserToken()
+      // ---------- Helpers ----------
+      function sanitizeSdp(sdp) {
+        return (
+          sdp
+            .replace(/\r\n/g, '\n')
+            .split('\n')
+            .filter(function (line) {
+              return !line.trim().startsWith('a=max-message-size:');
             })
-          );
-          ws.send(JSON.stringify({ type: 'ping', ts: performance.now() }));
-        };
-
-        ws.onmessage = function (event) {
-          try {
-            var msg = JSON.parse(event.data);
-            if (msg.type === 'pong' && typeof msg.ts === 'number') {
-              var rtt = Math.max(0, Math.round(performance.now() - msg.ts));
-              pingLogEl.textContent = 'RTT: ' + rtt + ' ms';
-            }
-          } catch (e) {}
-        };
-
-        ws.onclose = function () {
-          wsStatusEl.textContent = 'WS: desconectado';
-          reconnectWsTimer = setTimeout(connectWebSocket, 1500);
-        };
-
-        ws.onerror = function () {
-          wsStatusEl.textContent = 'WS: erro';
-          try {
-            ws.close();
-          } catch (e) {}
-        };
+            .join('\n')
+            .trim() + '\n'
+        );
       }
 
-      function startPingLoop() {
-        if (pingIntervalId) clearInterval(pingIntervalId);
-        pingIntervalId = setInterval(function () {
-          if (ws && ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: 'ping', ts: performance.now() }));
+      function decodeChannelData(data) {
+        if (typeof data === 'string') return data;
+        if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) {
+          return new TextDecoder().decode(data);
+        }
+        return String(data);
+      }
+
+      function normalizeIceServers(raw) {
+        if (!Array.isArray(raw)) return [];
+        var out = [];
+        for (var i = 0; i < raw.length; i += 1) {
+          var item = raw[i];
+          if (!item || typeof item !== 'object') continue;
+          var rawUrls = item.urls || item.Urls;
+          var urls = null;
+          if (typeof rawUrls === 'string' && rawUrls.trim()) {
+            urls = rawUrls.trim();
+          } else if (Array.isArray(rawUrls)) {
+            var clean = rawUrls
+              .filter(function (u) {
+                return typeof u === 'string' && u.trim().length > 0;
+              })
+              .map(function (u) {
+                return u.trim();
+              });
+            if (clean.length > 0) urls = clean;
           }
-        }, 1000);
+          if (!urls) continue;
+          var entry = { urls: urls };
+          var u = item.username || item.Username;
+          var c = item.credential || item.Credential;
+          if (typeof u === 'string' && u.length > 0) entry.username = u;
+          if (typeof c === 'string' && c.length > 0) entry.credential = c;
+          out.push(entry);
+        }
+        return out;
       }
 
-      function applyLowBuffer(peer) {
+      function applyLowBufferHint(peer) {
         if (!peer || typeof peer.getReceivers !== 'function') return;
         var receivers = peer.getReceivers();
         for (var i = 0; i < receivers.length; i += 1) {
@@ -337,11 +697,650 @@
         }
       }
 
+      // ---------- Direct Input Senders (zero setTimeout / rAF) ----------
+      function sendMouseDeltaDirect(dx, dy) {
+        if (!started) return;
+        var ix = Math.max(-32768, Math.min(32767, Math.trunc(dx))) | 0;
+        var iy = Math.max(-32768, Math.min(32767, Math.trunc(dy))) | 0;
+        if (ix === 0 && iy === 0) return;
+        var ch = mouseChannel;
+        if (!ch || ch.readyState !== 'open') return;
+        if (ch.bufferedAmount > 32768) return;
+
+        mousePktCount = (mousePktCount + 1) & 0xffff;
+        var withTs = mousePktCount % 8 === 0;
+        mouseView.setUint8(0, withTs ? MOUSE_PKT_DELTA_TS : MOUSE_PKT_DELTA);
+        mouseView.setInt16(1, ix, true);
+        mouseView.setInt16(3, iy, true);
+        if (withTs) mouseView.setFloat64(5, performance.now(), true);
+
+        try {
+          ch.send(mouseView.buffer.slice(0, withTs ? 13 : 5));
+        } catch (e) {}
+      }
+
+      function queueMouseDelta(dx, dy) {
+        if (!started) return;
+        if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+        pendingDx += dx;
+        pendingDy += dy;
+        var ix = Math.trunc(pendingDx);
+        var iy = Math.trunc(pendingDy);
+        if (ix !== 0 || iy !== 0) {
+          pendingDx -= ix;
+          pendingDy -= iy;
+          sendMouseDeltaDirect(ix, iy);
+        }
+      }
+
+      function sendRawInput(obj) {
+        if (!started) return;
+        obj.clientTs = performance.now();
+        var payload = JSON.stringify(obj);
+        if (inputChannel && inputChannel.readyState === 'open') {
+          try {
+            inputChannel.send(payload);
+          } catch (e) {}
+        } else if (
+          controlPeer &&
+          (controlConnecting || (inputChannel && inputChannel.readyState === 'connecting')) &&
+          pendingQueue.length < 512
+        ) {
+          pendingQueue.push(payload);
+        }
+      }
+
+      function setKeyHeld(code, pressed) {
+        if (!started) return;
+        if (pressed) {
+          if (heldKeys.has(code)) return;
+          heldKeys.add(code);
+          sendRawInput({ type: 'keydown', code: code });
+        } else {
+          if (!heldKeys.delete(code)) return;
+          sendRawInput({ type: 'keyup', code: code });
+        }
+      }
+
+      function setMouseBtnHeld(button, pressed) {
+        if (!started) return;
+        if (pressed) {
+          if (heldButtons.has(button)) return;
+          heldButtons.add(button);
+          sendRawInput({ type: 'mousedown', button: button });
+        } else {
+          if (!heldButtons.delete(button)) return;
+          sendRawInput({ type: 'mouseup', button: button });
+        }
+      }
+
+      function setPadButton(name, pressed) {
+        if (!name || !started) return;
+        if (pressed) {
+          if (heldPadButtons.has(name)) return;
+          heldPadButtons.add(name);
+          sendRawInput({ type: 'gamepad_button', button: name, pressed: true });
+        } else {
+          if (!heldPadButtons.delete(name)) return;
+          sendRawInput({ type: 'gamepad_button', button: name, pressed: false });
+        }
+      }
+
+      function sendStick(stick, x, y) {
+        if (!started) return;
+        sendRawInput({ type: 'gamepad_stick', stick: stick, x: x, y: y });
+      }
+
+      function releaseAll() {
+        pendingDx = 0;
+        pendingDy = 0;
+        if (inputChannel && inputChannel.readyState === 'open') {
+          heldKeys.forEach(function (code) {
+            try {
+              inputChannel.send(JSON.stringify({ type: 'keyup', code: code }));
+            } catch (e) {}
+          });
+          heldButtons.forEach(function (button) {
+            try {
+              inputChannel.send(JSON.stringify({ type: 'mouseup', button: button }));
+            } catch (e) {}
+          });
+          heldPadButtons.forEach(function (btn) {
+            try {
+              inputChannel.send(
+                JSON.stringify({ type: 'gamepad_button', button: btn, pressed: false })
+              );
+            } catch (e) {}
+          });
+        }
+        heldKeys.clear();
+        heldButtons.clear();
+        heldPadButtons.clear();
+      }
+
+      // ---------- WebSocket Ping (same /ws URL as React) ----------
+      function connectWs() {
+        if (wsReconnectTimer) {
+          clearTimeout(wsReconnectTimer);
+          wsReconnectTimer = null;
+        }
+        if (ws) {
+          ws.onopen = null;
+          ws.onmessage = null;
+          ws.onclose = null;
+          ws.onerror = null;
+          try {
+            ws.close();
+          } catch (e) {}
+        }
+        var proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        ws = new WebSocket(proto + '//' + window.location.host + '/ws');
+        ws.onopen = function () {
+          try {
+            ws.send(JSON.stringify({ type: 'ping', ts: performance.now() }));
+          } catch (e) {}
+        };
+        ws.onmessage = function (ev) {
+          try {
+            var msg = JSON.parse(ev.data);
+            if (msg.type === 'pong' && typeof msg.ts === 'number') {
+              telemetry.wsRttMs = Math.max(0, performance.now() - msg.ts);
+            }
+          } catch (e) {}
+        };
+        ws.onclose = function () {
+          wsReconnectTimer = setTimeout(connectWs, 2500);
+        };
+        ws.onerror = function () {
+          try {
+            ws.close();
+          } catch (e) {}
+        };
+      }
+
+      // ---------- WebRTC Control Peer (input + mouse DataChannels) ----------
+      function handleChannelMessage(ev) {
+        if (!telemetryEnabled) return;
+        try {
+          var raw = decodeChannelData(ev.data);
+          var msg = JSON.parse(raw);
+          var refTs =
+            typeof msg.clientTs === 'number'
+              ? msg.clientTs
+              : typeof msg.ts === 'number'
+                ? msg.ts
+                : null;
+          if (refTs === null) return;
+          var rtt = Math.max(0, performance.now() - refTs);
+          if (msg.type === 'pong') {
+            telemetry.pongRttMs = rtt;
+          } else if (msg.type === 'input_ack') {
+            telemetry.inputRttMs = rtt;
+          }
+        } catch (e) {}
+      }
+
+      async function inspectCandidatePair(pc) {
+        if (!pc || pc.connectionState === 'closed') return;
+        try {
+          var stats = await pc.getStats();
+          var selectedPairId = null;
+          var selectedPair = null;
+          var cands = new Map();
+
+          stats.forEach(function (report) {
+            if (report.type === 'transport' && typeof report.selectedCandidatePairId === 'string') {
+              selectedPairId = report.selectedCandidatePairId;
+            }
+            if (report.type === 'local-candidate' || report.type === 'remote-candidate') {
+              cands.set(report.id, {
+                candidateType: report.candidateType,
+                protocol: report.protocol
+              });
+            }
+          });
+
+          stats.forEach(function (report) {
+            if (report.type !== 'candidate-pair') return;
+            if (selectedPairId && report.id === selectedPairId) {
+              selectedPair = report;
+            } else if (!selectedPair && report.nominated && report.state === 'succeeded') {
+              selectedPair = report;
+            } else if (!selectedPair && report.state === 'succeeded') {
+              selectedPair = report;
+            }
+          });
+
+          if (!selectedPair || controlPeer !== pc) return;
+          var localCand = selectedPair.localCandidateId
+            ? cands.get(selectedPair.localCandidateId)
+            : null;
+          var remoteCand = selectedPair.remoteCandidateId
+            ? cands.get(selectedPair.remoteCandidateId)
+            : null;
+
+          var localType = localCand ? localCand.candidateType : null;
+          var remoteType = remoteCand ? remoteCand.candidateType : null;
+          var routeType =
+            localType === 'relay' || remoteType === 'relay'
+              ? 'relay'
+              : localType === 'host' ||
+                  localType === 'srflx' ||
+                  localType === 'prflx' ||
+                  remoteType === 'host' ||
+                  remoteType === 'srflx' ||
+                  remoteType === 'prflx'
+                ? 'direct'
+                : 'unknown';
+
+          var proto = (localCand && localCand.protocol) || (remoteCand && remoteCand.protocol);
+          var rttSuffix =
+            typeof selectedPair.currentRoundTripTime === 'number'
+              ? ' · ' + Math.round(selectedPair.currentRoundTripTime * 1000) + 'ms'
+              : '';
+          diag.routeType = routeType;
+          diag.localCandidateType = localType;
+          diag.selectedPairSummary =
+            (localType || '?') + ' <-> ' + (remoteType || '?') + (proto ? ' (' + proto + ')' : '') + rttSuffix;
+        } catch (e) {}
+      }
+
+      function closeControlPeer() {
+        controlSeq += 1;
+        if (controlReconnectTimer) {
+          clearTimeout(controlReconnectTimer);
+          controlReconnectTimer = null;
+        }
+        if (disconnectGraceTimer) {
+          clearTimeout(disconnectGraceTimer);
+          disconnectGraceTimer = null;
+        }
+        if (connectingWatchdogTimer) {
+          clearTimeout(connectingWatchdogTimer);
+          connectingWatchdogTimer = null;
+        }
+        controlConnecting = false;
+        pendingQueue.length = 0;
+
+        if (mouseChannel) {
+          mouseChannel.onopen = null;
+          mouseChannel.onclose = null;
+          mouseChannel.onerror = null;
+          mouseChannel.removeEventListener('message', handleChannelMessage);
+          try {
+            mouseChannel.close();
+          } catch (e) {}
+          mouseChannel = null;
+        }
+        if (inputChannel) {
+          inputChannel.onopen = null;
+          inputChannel.onclose = null;
+          inputChannel.onerror = null;
+          inputChannel.removeEventListener('message', handleChannelMessage);
+          try {
+            inputChannel.close();
+          } catch (e) {}
+          inputChannel = null;
+        }
+        if (controlPeer) {
+          controlPeer.onicecandidate = null;
+          controlPeer.onconnectionstatechange = null;
+          controlPeer.oniceconnectionstatechange = null;
+          controlPeer.onicegatheringstatechange = null;
+          controlPeer.ondatachannel = null;
+          try {
+            controlPeer.close();
+          } catch (e) {}
+          controlPeer = null;
+        }
+        diag.connectionState = 'closed';
+        diag.iceConnectionState = 'closed';
+        diag.inputChannelState = 'closed';
+        diag.mouseChannelState = 'closed';
+        diag.routeType = 'unknown';
+        diag.selectedPairSummary = null;
+      }
+
+      async function fetchIceServers() {
+        var controller = new AbortController();
+        var timer = setTimeout(function () {
+          controller.abort();
+        }, 4000);
+        try {
+          var res = await fetch('/api/ice-servers', { cache: 'no-store', signal: controller.signal });
+          clearTimeout(timer);
+          if (!res.ok) return FALLBACK_ICE;
+          var data = await res.json();
+          var list = normalizeIceServers(Array.isArray(data) ? data : data && data.iceServers);
+          return list.length > 0 ? list : FALLBACK_ICE;
+        } catch (e) {
+          clearTimeout(timer);
+          return FALLBACK_ICE;
+        }
+      }
+
+      async function connectControlPeer() {
+        if (!started || controlConnecting) return;
+
+        if (
+          controlPeer &&
+          controlPeer.connectionState !== 'closed' &&
+          controlPeer.connectionState !== 'failed' &&
+          controlPeer.iceConnectionState !== 'failed' &&
+          inputChannel &&
+          (inputChannel.readyState === 'open' || inputChannel.readyState === 'connecting')
+        ) {
+          return;
+        }
+
+        var sinceLastOffer = Date.now() - lastOfferAt;
+        if (lastOfferAt > 0 && sinceLastOffer < 20000) {
+          if (!controlReconnectTimer) {
+            controlReconnectTimer = setTimeout(function () {
+              controlReconnectTimer = null;
+              connectControlPeer();
+            }, 20000 - sinceLastOffer);
+          }
+          return;
+        }
+
+        closeControlPeer();
+        var sessionId = controlSeq + 1;
+        controlSeq = sessionId;
+        controlConnecting = true;
+
+        var iceServers = await fetchIceServers();
+        if (sessionId !== controlSeq || !started) {
+          controlConnecting = false;
+          return;
+        }
+        if (iceServers === FALLBACK_ICE && offerIceCache.length > 0) {
+          iceServers = offerIceCache;
+        }
+
+        var pc = new RTCPeerConnection({ iceServers: iceServers, iceTransportPolicy: 'all' });
+        controlPeer = pc;
+
+        var sessionClosed = false;
+        var offerAccepted = false;
+        var queuedCandidates = [];
+
+        function isCurrent() {
+          return !sessionClosed && sessionId === controlSeq && controlPeer === pc && started;
+        }
+
+        function clearTimers() {
+          if (disconnectGraceTimer) {
+            clearTimeout(disconnectGraceTimer);
+            disconnectGraceTimer = null;
+          }
+          if (connectingWatchdogTimer) {
+            clearTimeout(connectingWatchdogTimer);
+            connectingWatchdogTimer = null;
+          }
+        }
+
+        async function dispatchCandidate(cand) {
+          if (!isCurrent()) return;
+          try {
+            var res = await fetch('/api/test-webrtc/candidate', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                candidate: cand.candidate,
+                sdpMid: cand.sdpMid,
+                sdpMLineIndex: cand.sdpMLineIndex
+              })
+            });
+            if (res.ok && isCurrent()) {
+              diag.sentCandidates += 1;
+            }
+          } catch (e) {}
+        }
+
+        pc.onicecandidate = function (ev) {
+          if (!isCurrent()) return;
+          if (!ev.candidate || !ev.candidate.candidate) return;
+          if (!offerAccepted) {
+            queuedCandidates.push(ev.candidate);
+            return;
+          }
+          dispatchCandidate(ev.candidate);
+        };
+
+        var dc = pc.createDataChannel('input', { ordered: true });
+        var mdc = pc.createDataChannel('mouse', { ordered: false, maxRetransmits: 0 });
+        mdc.binaryType = 'arraybuffer';
+        mousePktCount = 0;
+        inputChannel = dc;
+        mouseChannel = mdc;
+
+        diag.connectionState = pc.connectionState;
+        diag.iceConnectionState = pc.iceConnectionState;
+        diag.iceGatheringState = pc.iceGatheringState;
+        diag.inputChannelState = dc.readyState;
+        diag.mouseChannelState = mdc.readyState;
+        diag.sentCandidates = 0;
+        diag.routeType = 'unknown';
+        diag.localCandidateType = null;
+        diag.selectedPairSummary = null;
+        diag.lastError = null;
+
+        function scheduleReconnect(errText, baseDelayMs) {
+          if (sessionClosed || sessionId !== controlSeq) return;
+          sessionClosed = true;
+          clearTimers();
+          controlConnecting = false;
+          pc.onicecandidate = null;
+          pc.onconnectionstatechange = null;
+          pc.oniceconnectionstatechange = null;
+          pc.onicegatheringstatechange = null;
+          pc.ondatachannel = null;
+          try {
+            pc.close();
+          } catch (e) {}
+          if (controlPeer === pc) controlPeer = null;
+          if (!started) return;
+
+          consecutiveFailures += 1;
+          var backoff = Math.min(
+            25000,
+            Math.round((baseDelayMs || 3000) * Math.pow(1.4, Math.min(consecutiveFailures - 1, 3)))
+          );
+          var delay = Math.max(backoff, 20000 - (Date.now() - lastOfferAt));
+
+          diag.connectionState = pc.connectionState;
+          diag.iceConnectionState = pc.iceConnectionState;
+          diag.inputChannelState = dc.readyState;
+          diag.mouseChannelState = mdc.readyState;
+          diag.lastError = errText;
+
+          if (controlReconnectTimer) clearTimeout(controlReconnectTimer);
+          controlReconnectTimer = setTimeout(function () {
+            controlReconnectTimer = null;
+            connectControlPeer();
+          }, delay);
+        }
+
+        function startDisconnectGrace() {
+          if (disconnectGraceTimer) return;
+          disconnectGraceTimer = setTimeout(function () {
+            disconnectGraceTimer = null;
+            if (!isCurrent()) return;
+            if (
+              pc.connectionState === 'disconnected' ||
+              pc.iceConnectionState === 'disconnected' ||
+              pc.connectionState === 'failed' ||
+              pc.iceConnectionState === 'failed'
+            ) {
+              scheduleReconnect('ICE interrompida após 25s', 3000);
+            }
+          }, 25000);
+        }
+
+        function startWatchdog() {
+          if (connectingWatchdogTimer) return;
+          connectingWatchdogTimer = setTimeout(function () {
+            connectingWatchdogTimer = null;
+            if (!isCurrent()) return;
+            var ok =
+              (pc.connectionState === 'connected' ||
+                pc.iceConnectionState === 'connected' ||
+                pc.iceConnectionState === 'completed') &&
+              dc.readyState === 'open';
+            if (!ok) scheduleReconnect('Timeout ICE de 25s', 3000);
+          }, 25000);
+        }
+
+        pc.onconnectionstatechange = function () {
+          if (!isCurrent()) return;
+          diag.connectionState = pc.connectionState;
+          diag.iceConnectionState = pc.iceConnectionState;
+          if (pc.connectionState === 'connected') {
+            clearTimers();
+            consecutiveFailures = 0;
+            diag.lastError = null;
+            inspectCandidatePair(pc);
+          } else if (pc.connectionState === 'disconnected') {
+            startDisconnectGrace();
+          } else if (pc.connectionState === 'failed') {
+            scheduleReconnect('Peer de controle falhou', 3000);
+          }
+        };
+
+        pc.oniceconnectionstatechange = function () {
+          if (!isCurrent()) return;
+          diag.iceConnectionState = pc.iceConnectionState;
+          if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+            clearTimers();
+            consecutiveFailures = 0;
+            diag.lastError = null;
+            inspectCandidatePair(pc);
+          } else if (pc.iceConnectionState === 'disconnected') {
+            startDisconnectGrace();
+          } else if (pc.iceConnectionState === 'failed') {
+            scheduleReconnect('ICE falhou (STUN/TURN)', 3000);
+          }
+        };
+
+        pc.onicegatheringstatechange = function () {
+          if (!isCurrent()) return;
+          diag.iceGatheringState = pc.iceGatheringState;
+        };
+
+        pc.ondatachannel = function (ev) {
+          if (!isCurrent()) return;
+          ev.channel.addEventListener('message', handleChannelMessage);
+          if (ev.channel.label === 'input') {
+            inputChannel = ev.channel;
+            diag.inputChannelState = ev.channel.readyState;
+          } else if (ev.channel.label === 'mouse') {
+            mouseChannel = ev.channel;
+            diag.mouseChannelState = ev.channel.readyState;
+          }
+        };
+
+        dc.addEventListener('message', handleChannelMessage);
+        mdc.addEventListener('message', handleChannelMessage);
+
+        dc.onopen = function () {
+          if (!isCurrent() || inputChannel !== dc) return;
+          clearTimers();
+          consecutiveFailures = 0;
+          controlConnecting = false;
+          while (pendingQueue.length) {
+            var next = pendingQueue.shift();
+            if (next) {
+              try {
+                dc.send(next);
+              } catch (e) {}
+            }
+          }
+          diag.connectionState = pc.connectionState;
+          diag.iceConnectionState = pc.iceConnectionState;
+          diag.inputChannelState = dc.readyState;
+          diag.mouseChannelState = mdc.readyState;
+          diag.lastError = null;
+          inspectCandidatePair(pc);
+        };
+
+        dc.onclose = function () {
+          if (!isCurrent() || inputChannel !== dc) return;
+          diag.inputChannelState = dc.readyState;
+          if (pc.iceConnectionState === 'failed' || pc.connectionState === 'failed') {
+            scheduleReconnect('Canal input fechado após falha ICE', 3000);
+          } else {
+            startDisconnectGrace();
+          }
+        };
+
+        dc.onerror = function () {
+          if (!isCurrent() || inputChannel !== dc) return;
+          diag.inputChannelState = dc.readyState;
+          diag.lastError = 'Erro no DataChannel input';
+        };
+
+        mdc.onopen = function () {
+          if (!isCurrent() || mouseChannel !== mdc) return;
+          diag.mouseChannelState = mdc.readyState;
+          inspectCandidatePair(pc);
+        };
+
+        mdc.onclose = function () {
+          if (!isCurrent() || mouseChannel !== mdc) return;
+          diag.mouseChannelState = mdc.readyState;
+        };
+
+        mdc.onerror = function () {
+          if (!isCurrent() || mouseChannel !== mdc) return;
+          diag.mouseChannelState = mdc.readyState;
+          diag.lastError = 'Erro no DataChannel mouse';
+        };
+
+        try {
+          var offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          if (!isCurrent()) return;
+
+          lastOfferAt = Date.now();
+          var resp = await fetch('/api/test-webrtc/offer', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sdp: pc.localDescription ? pc.localDescription.sdp : '' })
+          });
+          if (!resp.ok) {
+            var errJson = await resp.json().catch(function () {
+              return null;
+            });
+            throw new Error((errJson && errJson.error) || 'HTTP ' + resp.status);
+          }
+
+          var data = await resp.json();
+          if (!data || !data.sdp) throw new Error('Resposta sem SDP answer');
+          var offerServers = normalizeIceServers(data.iceServers);
+          if (offerServers.length > 0) offerIceCache = offerServers;
+
+          if (!isCurrent()) return;
+          await pc.setRemoteDescription({ type: 'answer', sdp: sanitizeSdp(data.sdp) });
+          if (!isCurrent()) return;
+
+          offerAccepted = true;
+          startWatchdog();
+          while (queuedCandidates.length) {
+            await dispatchCandidate(queuedCandidates.shift());
+          }
+        } catch (err) {
+          if (sessionId !== controlSeq) return;
+          scheduleReconnect(err instanceof Error ? err.message : 'Falha controle WebRTC', 3000);
+        }
+      }
+
+      // ---------- WHEP Video Stream ----------
       async function probeWhep(url) {
         var controller = new AbortController();
         var timer = setTimeout(function () {
           controller.abort();
-        }, 3000);
+        }, 3500);
         try {
           var res = await fetch(url, { method: 'OPTIONS', signal: controller.signal });
           clearTimeout(timer);
@@ -353,20 +1352,21 @@
       }
 
       async function connectWhep() {
-        if (reconnectWhepTimer) {
-          clearTimeout(reconnectWhepTimer);
-          reconnectWhepTimer = null;
-        }
-        if (pc) {
-          pc.onconnectionstatechange = null;
-          pc.ontrack = null;
+        if (!started) return;
+        if (videoPeer) {
+          videoPeer.onconnectionstatechange = null;
+          videoPeer.ontrack = null;
           try {
-            pc.close();
+            videoPeer.close();
           } catch (e) {}
-          pc = null;
+          videoPeer = null;
+        }
+        if (videoReconnectTimer) {
+          clearTimeout(videoReconnectTimer);
+          videoReconnectTimer = null;
         }
 
-        whepStatusEl.textContent = 'WHEP: procurando...';
+        whepStatus = 'conectando...';
 
         var targetUrl = '/cs2/whep';
         var localOk = await probeWhep(targetUrl);
@@ -374,64 +1374,64 @@
           var directUrl = BACKEND_ORIGIN + '/cs2/whep';
           var directOk = await probeWhep(directUrl);
           if (!directOk) {
-            whepStatusEl.textContent = 'WHEP: offline (retry 3s)';
-            reconnectWhepTimer = setTimeout(connectWhep, 3000);
+            whepStatus = 'standby (4s)';
+            videoReconnectTimer = setTimeout(connectWhep, 4000);
             return;
           }
           targetUrl = directUrl;
         }
 
-        pc = new RTCPeerConnection({
-          iceServers: [
-            { urls: 'stun:stun.cloudflare.com:3478' },
-            { urls: 'stun:stun.l.google.com:19302' }
-          ],
-          iceTransportPolicy: 'all'
-        });
+        var peer = new RTCPeerConnection({ iceServers: VIDEO_ICE, iceTransportPolicy: 'all' });
+        videoPeer = peer;
+        prevDecode = { time: 0, frames: 0 };
+        prevJb = { delay: 0, emitted: 0 };
+        prevPackets = { lost: 0, received: 0, smoothedPct: 0 };
 
-        pc.addTransceiver('video', { direction: 'recvonly' });
-        pc.addTransceiver('audio', { direction: 'recvonly' });
-        applyLowBuffer(pc);
+        peer.addTransceiver('video', { direction: 'recvonly' });
+        peer.addTransceiver('audio', { direction: 'recvonly' });
+        applyLowBufferHint(peer);
 
         var stream = new MediaStream();
         videoEl.srcObject = stream;
 
-        pc.ontrack = function (event) {
-          applyLowBuffer(pc);
-          var targetStream = event.streams && event.streams[0] ? event.streams[0] : stream;
-          if (!event.streams || !event.streams[0]) {
-            if (stream.getTracks().indexOf(event.track) === -1) {
-              stream.addTrack(event.track);
+        peer.ontrack = function (ev) {
+          applyLowBufferHint(peer);
+          var targetStream = ev.streams && ev.streams[0] ? ev.streams[0] : stream;
+          if (!ev.streams || !ev.streams[0]) {
+            if (stream.getTracks().indexOf(ev.track) === -1) {
+              stream.addTrack(ev.track);
             }
           }
           if (videoEl.srcObject !== targetStream) {
             videoEl.srcObject = targetStream;
           }
+          videoEl.muted = muted;
           videoEl.play().catch(function () {});
-          whepStatusEl.textContent = 'WHEP: ao vivo';
+          whepStatus = 'ao vivo';
         };
 
-        pc.onconnectionstatechange = function () {
-          if (!pc) return;
-          if (pc.connectionState === 'connected') {
-            whepStatusEl.textContent = 'WHEP: ao vivo';
-          } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
-            whepStatusEl.textContent = 'WHEP: reconectando...';
-            reconnectWhepTimer = setTimeout(connectWhep, 2000);
+        peer.onconnectionstatechange = function () {
+          if (videoPeer !== peer) return;
+          if (peer.connectionState === 'connected') {
+            whepStatus = 'ao vivo';
+          } else if (peer.connectionState === 'failed' || peer.connectionState === 'disconnected') {
+            whepStatus = 'reconectando...';
+            if (videoReconnectTimer) clearTimeout(videoReconnectTimer);
+            videoReconnectTimer = setTimeout(connectWhep, 2000);
           }
         };
 
         try {
-          var offer = await pc.createOffer();
-          await pc.setLocalDescription(offer);
+          var offer = await peer.createOffer();
+          await peer.setLocalDescription(offer);
 
-          if (pc.iceGatheringState !== 'complete') {
+          if (peer.iceGatheringState !== 'complete') {
             await new Promise(function (resolve) {
-              var timeout = setTimeout(resolve, 4000);
-              pc.addEventListener('icegatheringstatechange', function onGather() {
-                if (!pc || pc.iceGatheringState === 'complete') {
-                  clearTimeout(timeout);
-                  if (pc) pc.removeEventListener('icegatheringstatechange', onGather);
+              var t = setTimeout(resolve, 5000);
+              peer.addEventListener('icegatheringstatechange', function onGather() {
+                if (peer.iceGatheringState === 'complete') {
+                  clearTimeout(t);
+                  peer.removeEventListener('icegatheringstatechange', onGather);
                   resolve();
                 }
               });
@@ -441,240 +1441,1048 @@
           var resp = await fetch(targetUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/sdp' },
-            body: pc.localDescription ? pc.localDescription.sdp : ''
+            body: peer.localDescription ? peer.localDescription.sdp : ''
           });
-          if (!resp.ok) throw new Error('HTTP ' + resp.status);
-
-          var answerSdp = await resp.text();
-          await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
-          applyLowBuffer(pc);
+          if (!resp.ok) throw new Error('WHEP ' + resp.status);
+          var answer = await resp.text();
+          await peer.setRemoteDescription({ type: 'answer', sdp: answer });
+          applyLowBufferHint(peer);
         } catch (err) {
-          whepStatusEl.textContent = 'WHEP: falha (retry 3s)';
-          if (pc) {
-            try {
-              pc.close();
-            } catch (e) {}
-            pc = null;
-          }
-          reconnectWhepTimer = setTimeout(connectWhep, 3000);
+          try {
+            peer.close();
+          } catch (e) {}
+          if (videoPeer === peer) videoPeer = null;
+          whepStatus = 'standby (4s)';
+          videoReconnectTimer = setTimeout(connectWhep, 4000);
         }
       }
 
-      // Direct DOM mouse listeners (no setTimeout, no requestAnimationFrame)
-      mouseSurface.addEventListener('mousemove', function (e) {
-        var locked = document.pointerLockElement === mouseSurface;
-        var dx = 0;
-        var dy = 0;
+      // ---------- Telemetry Sampling & Direct 1s DOM Updates ----------
+      var metricsPending = false;
+      var statsPending = false;
 
-        if (locked || (typeof e.movementX === 'number' && (e.movementX !== 0 || e.movementY !== 0))) {
-          dx = e.movementX || 0;
-          dy = e.movementY || 0;
-          lastMouseX = e.clientX;
-          lastMouseY = e.clientY;
-        } else {
-          if (lastMouseX !== null && lastMouseY !== null) {
-            dx = e.clientX - lastMouseX;
-            dy = e.clientY - lastMouseY;
+      if ('requestVideoFrameCallback' in videoEl) {
+        var onVideoFrame = function (_now, meta) {
+          if (telemetryEnabled && started && meta.expectedDisplayTime && meta.presentationTime) {
+            var diff = Math.max(0, meta.expectedDisplayTime - meta.presentationTime);
+            telemetry.renderDelayMs = diff;
+            telemetry.maxRenderDelayMs = Math.max(telemetry.maxRenderDelayMs, diff);
           }
-          lastMouseX = e.clientX;
-          lastMouseY = e.clientY;
+          setTimeout(function () {
+            if (!document.hidden && 'requestVideoFrameCallback' in videoEl) {
+              videoEl.requestVideoFrameCallback(onVideoFrame);
+            }
+          }, 250);
+        };
+        videoEl.requestVideoFrameCallback(onVideoFrame);
+        document.addEventListener('visibilitychange', function () {
+          if (!document.hidden && 'requestVideoFrameCallback' in videoEl) {
+            videoEl.requestVideoFrameCallback(onVideoFrame);
+          }
+        });
+      }
+
+      setInterval(async function () {
+        if (!started || !telemetryEnabled || document.hidden || metricsPending) return;
+        metricsPending = true;
+        try {
+          var res = await fetch('/api/metrics');
+          if (res.ok) {
+            var m = await res.json();
+            telemetry.captureMs = m.captureMs || 0;
+            telemetry.maxCaptureMs = m.maxCaptureMs || 0;
+            telemetry.pipeMs = m.pipeWriteMs || 0;
+            telemetry.encodeMs = m.estEncodeMs || 0;
+            telemetry.actualFps = m.actualFps || 0;
+          }
+        } catch (e) {
+        } finally {
+          metricsPending = false;
         }
+      }, 2000);
 
-        if (dx !== 0 || dy !== 0) {
-          sendInputNow('mouse', { kind: 'mousemove', dx: dx, dy: dy });
-        }
-      });
-
-      mouseSurface.addEventListener('mousedown', function (e) {
-        e.preventDefault();
-        lastMouseX = e.clientX;
-        lastMouseY = e.clientY;
-        sendInputNow('mouse', { kind: 'mousedown', button: e.button });
-      });
-
-      mouseSurface.addEventListener('mouseup', function (e) {
-        e.preventDefault();
-        sendInputNow('mouse', { kind: 'mouseup', button: e.button });
-      });
-
-      mouseSurface.addEventListener('mouseleave', function () {
-        lastMouseX = null;
-        lastMouseY = null;
-      });
-
-      mouseSurface.addEventListener('contextmenu', function (e) {
-        e.preventDefault();
-      });
-
-      mouseSurface.addEventListener('click', function () {
-        videoEl.muted = false;
-        audioBtn.textContent = 'Som: Ativo';
-        videoEl.play().catch(function () {});
-        if (mouseSurface.requestPointerLock) {
+      setInterval(function () {
+        if (!started || !telemetryEnabled || document.hidden) return;
+        var now = performance.now();
+        if (inputChannel && inputChannel.readyState === 'open') {
           try {
-            mouseSurface.requestPointerLock();
+            inputChannel.send(JSON.stringify({ type: 'ping', ts: now, clientTs: now }));
           } catch (e) {}
         }
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          try {
+            ws.send(JSON.stringify({ type: 'ping', ts: now }));
+          } catch (e) {}
+        }
+      }, 1000);
+
+      setInterval(async function () {
+        if (!started || !telemetryEnabled || document.hidden || statsPending) return;
+        if (controlPeer) inspectCandidatePair(controlPeer);
+        if (!videoPeer) return;
+        statsPending = true;
+        try {
+          var stats = await videoPeer.getStats();
+          var nextRtt = telemetry.rttMs;
+          var nextJitter = telemetry.jitterMs;
+          var nextLost = telemetry.packetsLost;
+          var nextReceived = telemetry.packetsReceived;
+          var nextDecode = telemetry.decodeMs;
+          var nextJb = telemetry.jitterBufferMs;
+          var nextMaxJb = telemetry.maxJitterBufferMs;
+
+          stats.forEach(function (report) {
+            if (
+              report.type === 'candidate-pair' &&
+              report.state === 'succeeded' &&
+              report.currentRoundTripTime != null
+            ) {
+              nextRtt = report.currentRoundTripTime * 1000;
+            }
+            if (report.type === 'inbound-rtp' && report.kind === 'video') {
+              nextJitter = (report.jitter || 0) * 1000;
+              nextLost = report.packetsLost || 0;
+              nextReceived = report.packetsReceived || 0;
+
+              if (report.framesDecoded > prevDecode.frames) {
+                var dTime = report.totalDecodeTime - prevDecode.time;
+                var dFrames = report.framesDecoded - prevDecode.frames;
+                nextDecode = (dTime / dFrames) * 1000;
+                prevDecode = { time: report.totalDecodeTime, frames: report.framesDecoded };
+              }
+
+              if (report.jitterBufferEmittedCount > prevJb.emitted) {
+                var dJb = report.jitterBufferDelay - prevJb.delay;
+                var dEmit = report.jitterBufferEmittedCount - prevJb.emitted;
+                nextJb = (dJb / dEmit) * 1000;
+                nextMaxJb = Math.max(nextMaxJb, nextJb);
+                prevJb = { delay: report.jitterBufferDelay, emitted: report.jitterBufferEmittedCount };
+              }
+            }
+          });
+
+          var dLost = Math.max(0, nextLost - prevPackets.lost);
+          var dRecv = Math.max(0, nextReceived - prevPackets.received);
+          var intervalTotal = dLost + dRecv;
+          var instantLoss = intervalTotal > 0 ? (dLost / intervalTotal) * 100 : 0;
+          var smoothed =
+            instantLoss > 0
+              ? Math.min(100, prevPackets.smoothedPct * 0.4 + instantLoss * 0.6)
+              : prevPackets.smoothedPct * 0.65;
+          prevPackets = {
+            lost: nextLost,
+            received: nextReceived,
+            smoothedPct: smoothed < 0.08 ? 0 : smoothed
+          };
+
+          telemetry.rttMs = nextRtt;
+          telemetry.jitterMs = nextJitter;
+          telemetry.packetsLost = nextLost;
+          telemetry.packetsReceived = nextReceived;
+          telemetry.packetLossPct = Number(prevPackets.smoothedPct.toFixed(1));
+          telemetry.decodeMs = nextDecode;
+          telemetry.jitterBufferMs = nextJb;
+          telemetry.maxJitterBufferMs = nextMaxJb;
+          telemetry.totalPipelineMs =
+            telemetry.captureMs +
+            telemetry.pipeMs +
+            telemetry.encodeMs +
+            nextRtt / 2 +
+            nextDecode +
+            nextJb +
+            telemetry.renderDelayMs;
+        } catch (e) {
+        } finally {
+          statsPending = false;
+        }
+      }, 1000);
+
+      function syncTelemetryDom() {
+        var peerHealthy =
+          diag.connectionState === 'connected' &&
+          (diag.iceConnectionState === 'connected' || diag.iceConnectionState === 'completed');
+        var peerFailed =
+          diag.connectionState === 'failed' ||
+          diag.iceConnectionState === 'failed' ||
+          diag.iceConnectionState === 'disconnected';
+        var chansOpen =
+          diag.inputChannelState === 'open' && diag.mouseChannelState === 'open';
+
+        ctrlDot.style.backgroundColor =
+          peerHealthy && chansOpen
+            ? 'var(--accent-green)'
+            : peerFailed || diag.lastError
+              ? 'var(--accent-red)'
+              : 'var(--accent-gold)';
+
+        ctrlBadgeText.textContent =
+          diag.routeType === 'direct'
+            ? 'Direto (' + (diag.localCandidateType || 'host') + ') · ICE ' + diag.iceConnectionState
+            : diag.routeType === 'relay'
+              ? 'TURN Relay · ICE ' + diag.iceConnectionState
+              : 'Peer ' + diag.connectionState + ' · ICE ' + diag.iceConnectionState + ' · ' + diag.sentCandidates + 'c';
+
+        if (!telemetryEnabled) return;
+
+        var fps = Math.round(telemetry.actualFps || 0);
+        var ping = Math.round(telemetry.inputRttMs || telemetry.pongRttMs || telemetry.rttMs || 0);
+        stripFps.textContent = fps > 0 ? fps + ' FPS' : '-- FPS';
+        stripFps.style.color =
+          fps <= 0
+            ? 'var(--text-secondary)'
+            : fps >= 50
+              ? 'var(--accent-green)'
+              : fps >= 28
+                ? 'var(--accent-gold)'
+                : 'var(--accent-red)';
+
+        stripPing.textContent = ping > 0 ? ping + ' ms' : '-- ms';
+        stripPing.style.color =
+          ping <= 0
+            ? 'var(--text-secondary)'
+            : ping <= 65
+              ? 'var(--accent-green)'
+              : ping <= 140
+                ? 'var(--accent-gold)'
+                : 'var(--accent-red)';
+
+        stripWsRtt.textContent =
+          telemetry.wsRttMs > 0 ? 'WS RTT: ' + Math.round(telemetry.wsRttMs) + ' ms' : 'WS RTT: -- ms';
+        stripWhep.textContent = 'WHEP: ' + whepStatus;
+
+        if (telemetry.packetLossPct >= 1.5) {
+          stripLossWrap.classList.remove('hidden');
+          stripLoss.textContent = 'Perda ' + telemetry.packetLossPct.toFixed(1) + '%';
+        } else {
+          stripLossWrap.classList.add('hidden');
+        }
+
+        var totalPkts = telemetry.packetsReceived + telemetry.packetsLost;
+        var cumPct = totalPkts > 0 ? ((telemetry.packetsLost / totalPkts) * 100).toFixed(2) : '0.00';
+
+        mCapture.textContent = telemetry.captureMs.toFixed(2) + ' ms (pico ' + telemetry.maxCaptureMs + 'ms)';
+        mPipe.textContent =
+          telemetry.pipeMs.toFixed(1) + ' / ~' + telemetry.encodeMs.toFixed(1) + ' ms (' + telemetry.actualFps + ' fps)';
+        mRtt.textContent = telemetry.rttMs.toFixed(1) + ' ms · ' + telemetry.jitterMs.toFixed(2) + ' ms';
+        mLossDecode.textContent =
+          telemetry.packetsLost + ' (' + cumPct + '%) · ' + telemetry.decodeMs.toFixed(2) + ' ms';
+        mLossDecode.style.color = telemetry.packetLossPct >= 1.5 ? 'var(--accent-red)' : '';
+        mJb.textContent =
+          telemetry.jitterBufferMs.toFixed(1) + ' ms (pico ' + telemetry.maxJitterBufferMs.toFixed(1) + 'ms)';
+        mRender.textContent =
+          telemetry.renderDelayMs.toFixed(1) + ' ms (pico ' + telemetry.maxRenderDelayMs.toFixed(1) + 'ms)';
+        mPongAck.textContent =
+          telemetry.pongRttMs.toFixed(1) + ' / ' + telemetry.inputRttMs.toFixed(1) + ' ms';
+        mTotal.textContent = '~' + telemetry.totalPipelineMs.toFixed(1) + ' ms';
+
+        mPeerIce.textContent =
+          diag.connectionState + ' / ' + diag.iceConnectionState + ' (' + diag.iceGatheringState + ')';
+        mPeerIce.style.color = peerHealthy
+          ? 'var(--accent-green)'
+          : peerFailed
+            ? 'var(--accent-red)'
+            : 'var(--accent-gold)';
+
+        mChannels.textContent = diag.inputChannelState + ' / ' + diag.mouseChannelState;
+        mChannels.style.color = chansOpen
+          ? 'var(--accent-green)'
+          : diag.lastError
+            ? 'var(--accent-red)'
+            : 'var(--accent-gold)';
+
+        var prefix =
+          diag.routeType === 'direct' ? 'DIRETO' : diag.routeType === 'relay' ? 'RELAY' : 'NEGOCIANDO';
+        var suffix = diag.selectedPairSummary
+          ? ' · ' + diag.selectedPairSummary
+          : ' · ' + diag.sentCandidates + ' env.';
+        mRoute.textContent = prefix + suffix;
+        mRoute.style.color =
+          diag.routeType === 'direct'
+            ? 'var(--accent-green)'
+            : diag.routeType === 'relay'
+              ? 'var(--accent-gold)'
+              : '';
+
+        mErr.textContent = diag.lastError || 'Sem erros';
+        mErr.style.color = diag.lastError ? 'var(--accent-red)' : '';
+      }
+
+      setInterval(syncTelemetryDom, 1000);
+
+      // ---------- PC Mouse + Keyboard Listeners (direct DOM, zero delay) ----------
+      focusLayer.addEventListener(
+        'pointerrawupdate',
+        function (ev) {
+          if (!started || inputMode !== 'kbm' || document.pointerLockElement !== focusLayer) return;
+          rawPointerSeen = true;
+          var list = typeof ev.getCoalescedEvents === 'function' ? ev.getCoalescedEvents() : null;
+          if (list && list.length) {
+            var dx = 0;
+            var dy = 0;
+            for (var i = 0; i < list.length; i += 1) {
+              dx += list[i].movementX || 0;
+              dy += list[i].movementY || 0;
+            }
+            queueMouseDelta(dx, dy);
+          } else {
+            queueMouseDelta(ev.movementX || 0, ev.movementY || 0);
+          }
+        },
+        { passive: true }
+      );
+
+      focusLayer.addEventListener(
+        'mousemove',
+        function (ev) {
+          if (!started || inputMode !== 'kbm') return;
+          var locked = document.pointerLockElement === focusLayer;
+          if (rawPointerSeen && locked) return;
+          var hasMove = typeof ev.movementX === 'number' && typeof ev.movementY === 'number';
+          if (locked && hasMove) {
+            lastClientX = null;
+            lastClientY = null;
+            queueMouseDelta(ev.movementX, ev.movementY);
+            return;
+          }
+          if (hasMove && (ev.movementX !== 0 || ev.movementY !== 0)) {
+            lastClientX = ev.clientX;
+            lastClientY = ev.clientY;
+            queueMouseDelta(ev.movementX, ev.movementY);
+            return;
+          }
+          if (lastClientX !== null && lastClientY !== null) {
+            queueMouseDelta(ev.clientX - lastClientX, ev.clientY - lastClientY);
+          }
+          lastClientX = ev.clientX;
+          lastClientY = ev.clientY;
+        },
+        { passive: true }
+      );
+
+      focusLayer.addEventListener('mousedown', function (ev) {
+        if (!started || inputMode !== 'kbm') return;
+        lastClientX = ev.clientX;
+        lastClientY = ev.clientY;
+        ev.preventDefault();
+        var btn = ['left', 'middle', 'right'][ev.button];
+        if (btn) setMouseBtnHeld(btn, true);
       });
 
-      // Direct DOM touch listeners on stage ({ passive: false })
-      mouseSurface.addEventListener(
+      document.addEventListener('mouseup', function (ev) {
+        if (!started || inputMode !== 'kbm') return;
+        var btn = ['left', 'middle', 'right'][ev.button];
+        if (btn) setMouseBtnHeld(btn, false);
+      });
+
+      focusLayer.addEventListener('mouseleave', function () {
+        lastClientX = null;
+        lastClientY = null;
+      });
+
+      focusLayer.addEventListener('contextmenu', function (ev) {
+        ev.preventDefault();
+      });
+
+      focusLayer.addEventListener('click', async function () {
+        lastClientX = null;
+        lastClientY = null;
+        videoEl.muted = false;
+        muted = false;
+        audioBtn.textContent = 'Áudio: ON';
+        videoEl.play().catch(function () {});
+        if (!started || inputMode !== 'kbm') return;
+        try {
+          await focusLayer.requestPointerLock({ unadjustedMovement: true });
+        } catch (e) {
+          try {
+            await focusLayer.requestPointerLock();
+          } catch (e2) {}
+        }
+      });
+
+      focusLayer.addEventListener(
         'touchstart',
-        function (e) {
-          e.preventDefault();
-          var t = e.changedTouches[0];
+        function (ev) {
+          if (!started) return;
+          var t = ev.changedTouches[0];
           if (t) {
-            activeTouchId = t.identifier;
-            lastTouchX = t.clientX;
-            lastTouchY = t.clientY;
+            activeTouchLookId = t.identifier;
+            lastTouchLookX = t.clientX;
+            lastTouchLookY = t.clientY;
           }
           videoEl.play().catch(function () {});
         },
         { passive: false }
       );
 
-      mouseSurface.addEventListener(
+      focusLayer.addEventListener(
         'touchmove',
-        function (e) {
+        function (ev) {
+          if (!started || inputMode !== 'kbm') return;
+          ev.preventDefault();
+          for (var i = 0; i < ev.changedTouches.length; i += 1) {
+            var t = ev.changedTouches[i];
+            if (t.identifier === activeTouchLookId) {
+              var dx = t.clientX - lastTouchLookX;
+              var dy = t.clientY - lastTouchLookY;
+              lastTouchLookX = t.clientX;
+              lastTouchLookY = t.clientY;
+              queueMouseDelta(dx * 1.4, dy * 1.4);
+              break;
+            }
+          }
+        },
+        { passive: false }
+      );
+
+      focusLayer.addEventListener(
+        'touchend',
+        function (ev) {
+          for (var i = 0; i < ev.changedTouches.length; i += 1) {
+            if (ev.changedTouches[i].identifier === activeTouchLookId) {
+              activeTouchLookId = null;
+              break;
+            }
+          }
+        },
+        { passive: false }
+      );
+
+      document.addEventListener(
+        'keydown',
+        function (ev) {
+          if (!started || inputMode !== 'kbm') return;
+          if (ev.repeat) return;
+          ev.preventDefault();
+          setKeyHeld(ev.code, true);
+        },
+        true
+      );
+
+      document.addEventListener(
+        'keyup',
+        function (ev) {
+          if (!started || inputMode !== 'kbm') return;
+          ev.preventDefault();
+          setKeyHeld(ev.code, false);
+        },
+        true
+      );
+
+      document.addEventListener('pointerlockchange', function () {
+        var locked = document.pointerLockElement === focusLayer;
+        lastClientX = null;
+        lastClientY = null;
+        updateCenterHint(locked);
+      });
+
+      window.addEventListener('blur', function () {
+        lastClientX = null;
+        lastClientY = null;
+        activeTouchLookId = null;
+        releaseAll();
+      });
+
+      // ---------- DualSense Mobile Canvas Engine ----------
+      function shapeStickAxis(val) {
+        if (Math.abs(val) < STICK_DEADZONE) return 0;
+        var sign = Math.sign(val);
+        var norm = (Math.abs(val) - STICK_DEADZONE) / (1 - STICK_DEADZONE);
+        return sign * Math.pow(norm, 1.05);
+      }
+
+      function clamp(n, min, max) {
+        return Math.max(min, Math.min(max, n));
+      }
+
+      function buildPadLayout(w, h, dockBelow) {
+        var compact = dockBelow || h < 440 || w < 680;
+        var buttons = [];
+        var padX = dockBelow ? 12 : 14;
+        var topY = dockBelow ? 10 : 12;
+
+        var trigW = clamp(w * 0.095, 40, 56);
+        var trigH = clamp(h * 0.06, 28, 36);
+        var bumpW = clamp(w * 0.09, 38, 52);
+        var bumpH = clamp(h * 0.05, 24, 32);
+
+        buttons.push({ name: 'L2', kind: 'rect', x: padX, y: topY, w: trigW, h: trigH, radius: 7, label: 'L2' });
+        buttons.push({ name: 'L1', kind: 'rect', x: padX + trigW + 6, y: topY, w: bumpW, h: bumpH, radius: 6, label: 'L1' });
+        buttons.push({ name: 'R1', kind: 'rect', x: w - padX - trigW - 6 - bumpW, y: topY, w: bumpW, h: bumpH, radius: 6, label: 'R1' });
+        buttons.push({ name: 'R2', kind: 'rect', x: w - padX - trigW, y: topY, w: trigW, h: trigH, radius: 7, label: 'R2' });
+
+        if (!compact) {
+          buttons.push({ name: 'Share', kind: 'rect', x: w / 2 - 58, y: topY + 2, w: 28, h: 22, radius: 5, textColor: '#b4b4c0' });
+          buttons.push({ name: 'Options', kind: 'rect', x: w / 2 + 30, y: topY + 2, w: 28, h: 22, radius: 5, textColor: '#b4b4c0' });
+        }
+
+        var leftStickR = dockBelow ? 39 : clamp(w * 0.075, 34, 50);
+        var rightStickR = dockBelow ? 39 : clamp(w * 0.078, 34, 52);
+        var leftStick = {
+          cx: (dockBelow ? 20 : 16) + leftStickR,
+          cy: h - 12 - leftStickR,
+          r: leftStickR,
+          stroke: 'rgba(255, 255, 255, 0.28)'
+        };
+
+        var faceSize = dockBelow ? 84 : clamp(w * 0.16, 76, 112);
+        var faceX = w - 12 - faceSize;
+        var faceY = dockBelow ? 52 : h - 12 - faceSize;
+        var faceBtnR = faceSize * 0.17;
+        var faceCenterX = faceX + faceSize / 2;
+        var faceCenterY = faceY + faceSize / 2;
+        var faceOffset = faceSize * 0.33;
+
+        buttons.push({ name: 'Triangle', kind: 'circle', cx: faceCenterX, cy: faceCenterY - faceOffset, r: faceBtnR, stroke: 'rgba(0, 245, 122, 0.72)', textColor: '#00f57a' });
+        buttons.push({ name: 'Circle', kind: 'circle', cx: faceCenterX + faceOffset, cy: faceCenterY, r: faceBtnR, stroke: 'rgba(255, 30, 77, 0.72)', textColor: '#ff1e4d' });
+        buttons.push({ name: 'Cross', kind: 'circle', cx: faceCenterX, cy: faceCenterY + faceOffset, r: faceBtnR, stroke: 'rgba(0, 210, 255, 0.72)', textColor: '#00d2ff' });
+        buttons.push({ name: 'Square', kind: 'circle', cx: faceCenterX - faceOffset, cy: faceCenterY, r: faceBtnR, stroke: 'rgba(255, 199, 0, 0.72)', textColor: '#ffc700' });
+
+        var rightStick = {
+          cx: dockBelow ? w - 20 - rightStickR : faceX - 18 - rightStickR,
+          cy: h - 12 - rightStickR,
+          r: rightStickR,
+          stroke: 'rgba(255, 90, 31, 0.6)'
+        };
+
+        var l3R = dockBelow ? 19 : clamp(w * 0.032, 15, 20);
+        buttons.push({
+          name: 'L3',
+          kind: 'circle',
+          cx: dockBelow ? w / 2 : leftStick.cx + leftStick.r + l3R + 12,
+          cy: dockBelow ? h - 22 - l3R : leftStick.cy + 4,
+          r: l3R,
+          label: 'L3',
+          stroke: 'rgba(255, 199, 0, 0.62)',
+          textColor: '#ffc700'
+        });
+
+        var dpadSize = dockBelow ? 78 : clamp(w * 0.13, 64, 92);
+        var dpadX = padX;
+        var dpadY = dockBelow ? 52 : leftStick.cy - leftStick.r - 14 - dpadSize;
+        var dpadCell = dpadSize * 0.34;
+        var dpadMid = dpadSize * 0.33;
+
+        buttons.push({ name: 'DpadUp', kind: 'rect', x: dpadX + dpadMid, y: dpadY, w: dpadCell, h: dpadCell, radius: 6 });
+        buttons.push({ name: 'DpadDown', kind: 'rect', x: dpadX + dpadMid, y: dpadY + dpadSize - dpadCell, w: dpadCell, h: dpadCell, radius: 6 });
+        buttons.push({ name: 'DpadLeft', kind: 'rect', x: dpadX, y: dpadY + dpadMid, w: dpadCell, h: dpadCell, radius: 6 });
+        buttons.push({ name: 'DpadRight', kind: 'rect', x: dpadX + dpadSize - dpadCell, y: dpadY + dpadMid, w: dpadCell, h: dpadCell, radius: 6 });
+
+        return { w: w, h: h, compact: compact, buttons: buttons, leftStick: leftStick, rightStick: rightStick };
+      }
+
+      function drawRoundedRect(ctx, x, y, w, h, r) {
+        var rad = Math.min(r, w / 2, h / 2);
+        ctx.beginPath();
+        ctx.moveTo(x + rad, y);
+        ctx.lineTo(x + w - rad, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+        ctx.lineTo(x + w, y + h - rad);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+        ctx.lineTo(x + rad, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+        ctx.lineTo(x, y + rad);
+        ctx.quadraticCurveTo(x, y, x + rad, y);
+        ctx.closePath();
+      }
+
+      function drawButtonSymbol(ctx, btn) {
+        var cx = btn.kind === 'circle' ? btn.cx : btn.x + btn.w / 2;
+        var cy = btn.kind === 'circle' ? btn.cy : btn.y + btn.h / 2;
+        var color = btn.textColor || '#fafafa';
+
+        if (btn.label) {
+          ctx.fillStyle = color;
+          ctx.font = '700 11px monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(btn.label, cx, cy + 0.5);
+          return;
+        }
+
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        if (btn.name === 'Triangle') {
+          var s = 6;
+          ctx.beginPath();
+          ctx.moveTo(cx, cy - s);
+          ctx.lineTo(cx + s, cy + s * 0.75);
+          ctx.lineTo(cx - s, cy + s * 0.75);
+          ctx.closePath();
+          ctx.stroke();
+        } else if (btn.name === 'Circle') {
+          ctx.beginPath();
+          ctx.arc(cx, cy, 5.5, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (btn.name === 'Cross') {
+          var c = 5;
+          ctx.beginPath();
+          ctx.moveTo(cx - c, cy - c);
+          ctx.lineTo(cx + c, cy + c);
+          ctx.moveTo(cx + c, cy - c);
+          ctx.lineTo(cx - c, cy + c);
+          ctx.stroke();
+        } else if (btn.name === 'Square') {
+          ctx.strokeRect(cx - 5, cy - 5, 10, 10);
+        } else if (btn.name.indexOf('Dpad') === 0) {
+          var d = 4;
+          ctx.beginPath();
+          if (btn.name === 'DpadUp') {
+            ctx.moveTo(cx, cy - d);
+            ctx.lineTo(cx + d, cy + d * 0.7);
+            ctx.lineTo(cx - d, cy + d * 0.7);
+          } else if (btn.name === 'DpadDown') {
+            ctx.moveTo(cx, cy + d);
+            ctx.lineTo(cx + d, cy - d * 0.7);
+            ctx.lineTo(cx - d, cy - d * 0.7);
+          } else if (btn.name === 'DpadLeft') {
+            ctx.moveTo(cx - d, cy);
+            ctx.lineTo(cx + d * 0.7, cy - d);
+            ctx.lineTo(cx + d * 0.7, cy + d);
+          } else {
+            ctx.moveTo(cx + d, cy);
+            ctx.lineTo(cx - d * 0.7, cy - d);
+            ctx.lineTo(cx - d * 0.7, cy + d);
+          }
+          ctx.closePath();
+          ctx.fill();
+        } else if (btn.name === 'Share') {
+          ctx.strokeRect(cx - 5, cy - 3.5, 10, 7);
+          ctx.beginPath();
+          ctx.arc(cx, cy, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (btn.name === 'Options') {
+          for (var dy = -3; dy <= 3; dy += 3) {
+            ctx.beginPath();
+            ctx.moveTo(cx - 4.5, cy + dy);
+            ctx.lineTo(cx + 4.5, cy + dy);
+            ctx.stroke();
+          }
+        }
+      }
+
+      function drawStick(ctx, spec, nx, ny) {
+        ctx.beginPath();
+        ctx.arc(spec.cx, spec.cy, spec.r, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(14, 14, 18, 0.78)';
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = spec.stroke;
+        ctx.stroke();
+
+        var maxOff = spec.r * 0.54;
+        var kx = spec.cx + nx * maxOff;
+        var ky = spec.cy + ny * maxOff;
+        var kr = spec.r * 0.44;
+        ctx.beginPath();
+        ctx.arc(kx, ky, kr, 0, Math.PI * 2);
+        ctx.fillStyle = '#23232c';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = 'rgba(250, 250, 250, 0.78)';
+        ctx.stroke();
+      }
+
+      function createPadController(canvas, isDocked) {
+        var ctx = canvas.getContext('2d');
+        var layout = null;
+        var rafDrawId = 0;
+        var touchToBtn = new Map();
+        var activeCounts = new Map();
+        var leftState = { touchId: null, mouseActive: false, rawX: 0, rawY: 0, outX: 0, outY: 0 };
+        var rightState = { touchId: null, mouseActive: false, rawX: 0, rawY: 0, outX: 0, outY: 0 };
+        var activeMouseBtn = null;
+
+        function draw() {
+          rafDrawId = 0;
+          var rect = canvas.getBoundingClientRect();
+          var w = Math.max(1, Math.round(rect.width));
+          var h = Math.max(1, Math.round(rect.height));
+          if (w <= 1 || h <= 1) return;
+          var dpr = Math.min(window.devicePixelRatio || 1, 2);
+          if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+            canvas.width = Math.round(w * dpr);
+            canvas.height = Math.round(h * dpr);
+          }
+
+          layout = buildPadLayout(w, h, isDocked);
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          ctx.clearRect(0, 0, w, h);
+
+          for (var i = 0; i < layout.buttons.length; i += 1) {
+            var btn = layout.buttons[i];
+            var active = (activeCounts.get(btn.name) || 0) > 0;
+            ctx.save();
+            if (btn.kind === 'circle') {
+              ctx.beginPath();
+              ctx.arc(btn.cx, btn.cy, btn.r, 0, Math.PI * 2);
+            } else {
+              drawRoundedRect(ctx, btn.x, btn.y, btn.w, btn.h, btn.radius);
+            }
+            ctx.fillStyle = active ? 'rgba(255, 90, 31, 0.5)' : 'rgba(18, 18, 24, 0.86)';
+            ctx.fill();
+            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = active ? '#ff5a1f' : btn.stroke || 'rgba(255, 255, 255, 0.26)';
+            ctx.stroke();
+            drawButtonSymbol(ctx, btn);
+            ctx.restore();
+          }
+
+          drawStick(ctx, layout.leftStick, leftState.rawX, leftState.rawY);
+          drawStick(ctx, layout.rightStick, rightState.rawX, rightState.rawY);
+        }
+
+        function scheduleDraw() {
+          if (!rafDrawId) rafDrawId = requestAnimationFrame(draw);
+        }
+
+        function hitTest(x, y) {
+          if (!layout) return null;
+          var pad = 6;
+          for (var i = 0; i < layout.buttons.length; i += 1) {
+            var b = layout.buttons[i];
+            if (b.kind === 'circle') {
+              if (Math.hypot(x - b.cx, y - b.cy) <= b.r + pad) return { kind: 'btn', name: b.name };
+            } else {
+              if (x >= b.x - pad && x <= b.x + b.w + pad && y >= b.y - pad && y <= b.y + b.h + pad) {
+                return { kind: 'btn', name: b.name };
+              }
+            }
+          }
+          if (Math.hypot(x - layout.leftStick.cx, y - layout.leftStick.cy) <= layout.leftStick.r + pad) {
+            return { kind: 'leftStick' };
+          }
+          if (Math.hypot(x - layout.rightStick.cx, y - layout.rightStick.cy) <= layout.rightStick.r + pad) {
+            return { kind: 'rightStick' };
+          }
+          return null;
+        }
+
+        function normStick(spec, x, y) {
+          var dx = (x - spec.cx) / Math.max(1, spec.r);
+          var dy = (y - spec.cy) / Math.max(1, spec.r);
+          var mag = Math.hypot(dx, dy);
+          if (mag > 1) {
+            dx /= mag;
+            dy /= mag;
+          }
+          return { dx: dx, dy: dy };
+        }
+
+        function emitStick(side, force) {
+          var st = side === 'left' ? leftState : rightState;
+          var sx = Number(shapeStickAxis(st.rawX).toFixed(3));
+          var sy = Number(shapeStickAxis(st.rawY).toFixed(3));
+          var thresh = side === 'left' ? 0 : 0.003;
+          var changed = Math.abs(sx - st.outX) > thresh || Math.abs(sy - st.outY) > thresh;
+          var zeroNow = sx === 0 && sy === 0 && (st.outX !== 0 || st.outY !== 0);
+          if (force || zeroNow || changed) {
+            st.outX = sx;
+            st.outY = sy;
+            sendStick(side, sx, sy);
+          }
+        }
+
+        function resetStick(side) {
+          var st = side === 'left' ? leftState : rightState;
+          st.touchId = null;
+          st.mouseActive = false;
+          st.rawX = 0;
+          st.rawY = 0;
+          st.outX = 0;
+          st.outY = 0;
+          sendStick(side, 0, 0);
+          scheduleDraw();
+        }
+
+        function pressBtn(name) {
+          var prev = activeCounts.get(name) || 0;
+          activeCounts.set(name, prev + 1);
+          if (prev === 0) {
+            setPadButton(name, true);
+            scheduleDraw();
+          }
+        }
+
+        function releaseBtn(name) {
+          var prev = activeCounts.get(name) || 0;
+          if (prev <= 1) {
+            activeCounts.delete(name);
+            if (prev > 0) {
+              setPadButton(name, false);
+              scheduleDraw();
+            }
+          } else {
+            activeCounts.set(name, prev - 1);
+          }
+        }
+
+        function localPt(cx, cy) {
+          var r = canvas.getBoundingClientRect();
+          return { x: cx - r.left, y: cy - r.top };
+        }
+
+        canvas.addEventListener(
+          'touchstart',
+          function (e) {
+            e.preventDefault();
+            videoEl.muted = false;
+            muted = false;
+            audioBtn.textContent = 'Áudio: ON';
+            videoEl.play().catch(function () {});
+            for (var i = 0; i < e.changedTouches.length; i += 1) {
+              var t = e.changedTouches[i];
+              var pt = localPt(t.clientX, t.clientY);
+              var hit = hitTest(pt.x, pt.y);
+              if (!hit) continue;
+              if (hit.kind === 'btn') {
+                touchToBtn.set(t.identifier, hit.name);
+                pressBtn(hit.name);
+              } else if (hit.kind === 'leftStick') {
+                leftState.touchId = t.identifier;
+                var nL = normStick(layout.leftStick, pt.x, pt.y);
+                leftState.rawX = nL.dx;
+                leftState.rawY = nL.dy;
+                emitStick('left', true);
+                scheduleDraw();
+              } else {
+                rightState.touchId = t.identifier;
+                var nR = normStick(layout.rightStick, pt.x, pt.y);
+                rightState.rawX = nR.dx;
+                rightState.rawY = nR.dy;
+                emitStick('right', true);
+                scheduleDraw();
+              }
+            }
+          },
+          { passive: false }
+        );
+
+        canvas.addEventListener(
+          'touchmove',
+          function (e) {
+            e.preventDefault();
+            if (!layout) return;
+            for (var i = 0; i < e.changedTouches.length; i += 1) {
+              var t = e.changedTouches[i];
+              if (leftState.touchId === t.identifier) {
+                var ptL = localPt(t.clientX, t.clientY);
+                var nL = normStick(layout.leftStick, ptL.x, ptL.y);
+                leftState.rawX = nL.dx;
+                leftState.rawY = nL.dy;
+                emitStick('left', false);
+                scheduleDraw();
+              } else if (rightState.touchId === t.identifier) {
+                var ptR = localPt(t.clientX, t.clientY);
+                var nR = normStick(layout.rightStick, ptR.x, ptR.y);
+                rightState.rawX = nR.dx;
+                rightState.rawY = nR.dy;
+                emitStick('right', false);
+                scheduleDraw();
+              }
+            }
+          },
+          { passive: false }
+        );
+
+        function onTouchEnd(e) {
           e.preventDefault();
           for (var i = 0; i < e.changedTouches.length; i += 1) {
             var t = e.changedTouches[i];
-            if (t.identifier === activeTouchId) {
-              var dx = t.clientX - lastTouchX;
-              var dy = t.clientY - lastTouchY;
-              lastTouchX = t.clientX;
-              lastTouchY = t.clientY;
-              if (dx !== 0 || dy !== 0) {
-                sendInputNow('mouse', { kind: 'mousemove', dx: dx * 1.4, dy: dy * 1.4 });
-              }
-              break;
+            var btnName = touchToBtn.get(t.identifier);
+            if (btnName) {
+              touchToBtn.delete(t.identifier);
+              releaseBtn(btnName);
             }
+            if (leftState.touchId === t.identifier) resetStick('left');
+            if (rightState.touchId === t.identifier) resetStick('right');
           }
-        },
-        { passive: false }
-      );
+        }
+        canvas.addEventListener('touchend', onTouchEnd, { passive: false });
+        canvas.addEventListener('touchcancel', onTouchEnd, { passive: false });
 
-      mouseSurface.addEventListener(
-        'touchend',
-        function (e) {
+        canvas.addEventListener('mousedown', function (e) {
+          if (e.button !== 0 || !layout) return;
           e.preventDefault();
-          for (var i = 0; i < e.changedTouches.length; i += 1) {
-            if (e.changedTouches[i].identifier === activeTouchId) {
-              activeTouchId = null;
-              break;
-            }
+          var pt = localPt(e.clientX, e.clientY);
+          var hit = hitTest(pt.x, pt.y);
+          if (!hit) return;
+          if (hit.kind === 'btn') {
+            activeMouseBtn = hit.name;
+            pressBtn(hit.name);
+          } else if (hit.kind === 'leftStick') {
+            leftState.mouseActive = true;
+            var nL = normStick(layout.leftStick, pt.x, pt.y);
+            leftState.rawX = nL.dx;
+            leftState.rawY = nL.dy;
+            emitStick('left', true);
+            scheduleDraw();
+          } else {
+            rightState.mouseActive = true;
+            var nR = normStick(layout.rightStick, pt.x, pt.y);
+            rightState.rawX = nR.dx;
+            rightState.rawY = nR.dy;
+            emitStick('right', true);
+            scheduleDraw();
           }
-        },
-        { passive: false }
-      );
+        });
 
-      mouseSurface.addEventListener(
-        'touchcancel',
-        function (e) {
-          e.preventDefault();
-          activeTouchId = null;
-        },
-        { passive: false }
-      );
-
-      // Direct DOM listeners for touch & mouse virtual buttons
-      for (var i = 0; i < ctrlButtons.length; i += 1) {
-        (function (btn) {
-          var kind = btn.getAttribute('data-kind');
-          var code = btn.getAttribute('data-code');
-          var mouseBtn = Number(btn.getAttribute('data-button') || 0);
-
-          function press() {
-            btn.classList.add('active');
-            if (kind === 'key') {
-              sendInputNow('input', { kind: 'keydown', code: code });
-            } else {
-              sendInputNow('mouse', { kind: 'mousedown', button: mouseBtn });
+        window.addEventListener(
+          'mousemove',
+          function (e) {
+            if (!layout) return;
+            if (leftState.mouseActive) {
+              var ptL = localPt(e.clientX, e.clientY);
+              var nL = normStick(layout.leftStick, ptL.x, ptL.y);
+              leftState.rawX = nL.dx;
+              leftState.rawY = nL.dy;
+              emitStick('left', false);
+              scheduleDraw();
             }
-          }
-
-          function release() {
-            btn.classList.remove('active');
-            if (kind === 'key') {
-              sendInputNow('input', { kind: 'keyup', code: code });
-            } else {
-              sendInputNow('mouse', { kind: 'mouseup', button: mouseBtn });
+            if (rightState.mouseActive) {
+              var ptR = localPt(e.clientX, e.clientY);
+              var nR = normStick(layout.rightStick, ptR.x, ptR.y);
+              rightState.rawX = nR.dx;
+              rightState.rawY = nR.dy;
+              emitStick('right', false);
+              scheduleDraw();
             }
+          },
+          { passive: true }
+        );
+
+        window.addEventListener('mouseup', function () {
+          if (activeMouseBtn) {
+            var n = activeMouseBtn;
+            activeMouseBtn = null;
+            releaseBtn(n);
           }
+          if (leftState.mouseActive) resetStick('left');
+          if (rightState.mouseActive) resetStick('right');
+        });
 
-          btn.addEventListener(
-            'touchstart',
-            function (e) {
-              e.preventDefault();
-              e.stopPropagation();
-              press();
-            },
-            { passive: false }
-          );
+        var ro = new ResizeObserver(function () {
+          scheduleDraw();
+        });
+        ro.observe(canvas);
+        scheduleDraw();
 
-          btn.addEventListener(
-            'touchend',
-            function (e) {
-              e.preventDefault();
-              e.stopPropagation();
-              release();
-            },
-            { passive: false }
-          );
-
-          btn.addEventListener(
-            'touchcancel',
-            function (e) {
-              e.preventDefault();
-              release();
-            },
-            { passive: false }
-          );
-
-          btn.addEventListener('mousedown', function (e) {
-            e.preventDefault();
-            e.stopPropagation();
-            press();
-          });
-
-          btn.addEventListener('mouseup', function (e) {
-            e.preventDefault();
-            e.stopPropagation();
-            release();
-          });
-
-          btn.addEventListener('mouseleave', function () {
-            if (btn.classList.contains('active')) release();
-          });
-        })(ctrlButtons[i]);
+        return { scheduleDraw: scheduleDraw };
       }
 
-      // Direct keyboard capture
-      document.addEventListener('keydown', function (e) {
-        if (e.repeat) return;
-        e.preventDefault();
-        sendInputNow('input', { kind: 'keydown', code: e.code });
+      var overlayPadCtrl = createPadController(padOverlayCanvas, false);
+      var dockPadCtrl = createPadController(padDockCanvas, true);
+
+      function updateCenterHint(locked) {
+        if (!started || inputMode !== 'kbm' || locked) {
+          centerHint.classList.add('hidden');
+        } else {
+          centerHint.classList.remove('hidden');
+        }
+      }
+
+      function syncLayoutMode() {
+        modePcBtn.classList.toggle('active', inputMode === 'kbm');
+        modeMobileBtn.classList.toggle('active', inputMode === 'mobile');
+
+        var isPortrait = window.innerHeight > window.innerWidth;
+        var isFs = Boolean(document.fullscreenElement);
+        var dockBelow = inputMode === 'mobile' && isPortrait && !isFs;
+
+        if (inputMode === 'mobile') {
+          if (document.pointerLockElement === focusLayer) {
+            try {
+              document.exitPointerLock();
+            } catch (e) {}
+          }
+          focusLayer.classList.add('hidden');
+          padOverlayCanvas.classList.toggle('hidden', dockBelow);
+          padDockWrap.classList.toggle('hidden', !dockBelow);
+          overlayPadCtrl.scheduleDraw();
+          dockPadCtrl.scheduleDraw();
+        } else {
+          focusLayer.classList.remove('hidden');
+          padOverlayCanvas.classList.add('hidden');
+          padDockWrap.classList.add('hidden');
+        }
+        updateCenterHint(document.pointerLockElement === focusLayer);
+      }
+
+      function startSession(chosenMode) {
+        inputMode = chosenMode;
+        started = true;
+        chooserScreen.classList.add('hidden');
+        videoEl.muted = false;
+        muted = false;
+        audioBtn.textContent = 'Áudio: ON';
+        syncLayoutMode();
+        syncTelemetryDom();
+        connectWs();
+        connectWhep();
+        connectControlPeer();
+      }
+
+      pickPcBtn.addEventListener('click', function () {
+        startSession('kbm');
       });
 
-      document.addEventListener('keyup', function (e) {
-        e.preventDefault();
-        sendInputNow('input', { kind: 'keyup', code: e.code });
+      pickMobileBtn.addEventListener('click', function () {
+        startSession('mobile');
+      });
+
+      modePcBtn.addEventListener('click', function () {
+        releaseAll();
+        inputMode = 'kbm';
+        syncLayoutMode();
+      });
+
+      modeMobileBtn.addEventListener('click', function () {
+        releaseAll();
+        inputMode = 'mobile';
+        syncLayoutMode();
       });
 
       audioBtn.addEventListener('click', function () {
-        videoEl.muted = !videoEl.muted;
-        audioBtn.textContent = videoEl.muted ? 'Som: Mudo' : 'Som: Ativo';
+        muted = !muted;
+        videoEl.muted = muted;
+        audioBtn.textContent = muted ? 'Áudio: Mudo' : 'Áudio: ON';
         videoEl.play().catch(function () {});
       });
 
-      reconnectBtn.addEventListener('click', function () {
-        connectWebSocket();
-        connectWhep();
+      telemetryBtn.addEventListener('click', function () {
+        telemetryEnabled = !telemetryEnabled;
+        telemetryBtn.textContent = telemetryEnabled ? 'Telemetria: ON' : 'Telemetria: OFF';
+        telemetryBtn.classList.toggle('active-toggle', telemetryEnabled);
+        telemetryWrap.classList.toggle('hidden', !telemetryEnabled);
       });
 
-      connectWebSocket();
-      startPingLoop();
-      connectWhep();
+      fullscreenBtn.addEventListener('click', async function () {
+        try {
+          if (!document.fullscreenElement) {
+            await appShell.requestFullscreen();
+            if (inputMode === 'mobile' && screen.orientation && screen.orientation.lock) {
+              screen.orientation.lock('landscape').catch(function () {});
+            }
+          } else {
+            await document.exitFullscreen();
+          }
+        } catch (e) {}
+      });
+
+      reconnectBtn.addEventListener('click', function () {
+        lastOfferAt = 0;
+        connectWs();
+        connectWhep();
+        connectControlPeer();
+      });
+
+      window.addEventListener('resize', syncLayoutMode, { passive: true });
+      window.addEventListener('orientationchange', syncLayoutMode, { passive: true });
+      document.addEventListener('fullscreenchange', syncLayoutMode);
     })();
   </script>
 </body>

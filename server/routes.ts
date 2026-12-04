@@ -1059,6 +1059,92 @@ export function createApiRouter(): Router {
     }
   );
 
+  // Unauthenticated test signaling proxy exclusively for /test-game.html
+  router.post('/api/test-webrtc/offer', actionRateLimiter, async (req, res) => {
+    const sdp =
+      typeof req.body === 'string'
+        ? req.body
+        : typeof req.body?.sdp === 'string'
+          ? req.body.sdp
+          : '';
+
+    const validated = sdpOfferSchema.safeParse(sdp);
+    if (!validated.success) {
+      res.status(400).json({ ok: false, error: validated.error.issues[0]?.message || 'SDP inválida.' });
+      return;
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    try {
+      const upstream = await fetch(`${config.wssOrigin}/api/webrtc/offer`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sdp: validated.data }),
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (!upstream.ok) {
+        res.status(upstream.status).json({
+          ok: false,
+          error: `Sinalização de controle respondeu com status ${upstream.status}.`,
+        });
+        return;
+      }
+      const data = (await upstream.json()) as { sdp?: string; iceServers?: unknown[] };
+      if (!data?.sdp) {
+        res.status(502).json({ ok: false, error: 'Resposta sem SDP answer.' });
+        return;
+      }
+      const normalizedOfferIce = normalizeServerIceList(data.iceServers);
+      res.json({
+        ok: true,
+        sdp: data.sdp,
+        ...(normalizedOfferIce.length > 0 ? { iceServers: normalizedOfferIce } : {}),
+      });
+    } catch (err: unknown) {
+      clearTimeout(timeout);
+      const message = err instanceof Error ? err.message : 'Falha na sinalização WebRTC de teste.';
+      res.status(503).json({ ok: false, error: message });
+    }
+  });
+
+  router.post('/api/test-webrtc/candidate', async (req, res) => {
+    const parsed = iceCandidateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ ok: false, error: parsed.error.issues[0]?.message || 'Candidato ICE inválido.' });
+      return;
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 4000);
+    try {
+      const upstream = await fetch(`${config.wssOrigin}/api/webrtc/candidate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          candidate: parsed.data.candidate,
+          sdpMid: parsed.data.sdpMid ?? null,
+          sdpMLineIndex: parsed.data.sdpMLineIndex ?? null,
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (!upstream.ok) {
+        res.status(upstream.status).json({
+          ok: false,
+          error: `Candidato ICE rejeitado pelo servidor (${upstream.status}).`,
+        });
+        return;
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      clearTimeout(timeout);
+      const message = err instanceof Error ? err.message : 'Falha ao enviar candidato ICE.';
+      res.status(503).json({ ok: false, error: message });
+    }
+  });
+
   router.options('/cs2/whep', async (_req, res) => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 3500);
