@@ -1,4 +1,4 @@
-export const INPUT_DELAY_MS = 50;
+export const INPUT_DELAY_MS = 60;
 
 interface QueuedInputEntry<T> {
   item: T;
