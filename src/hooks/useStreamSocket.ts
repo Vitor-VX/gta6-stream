@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatMessage, ServerStateSnapshot } from '../../shared/types';
 import { getControlToken, getUserToken, setControlToken } from '../utils/api';
+import { publishWsPongRtt } from '../utils/InputBufferSync';
 
 export interface ControlInputPayload {
   kind: 'keydown' | 'keyup' | 'mousemove' | 'mousedown' | 'mouseup' | 'touch_btn' | 'reset';
@@ -29,6 +30,7 @@ interface UseStreamSocketOptions {
   onControlReset?: (info: ControlResetInfo) => void;
   onPaymentConfirmed?: (info: { orderId: string; kind: string; amountBrl: number; username: string }) => void;
   onPassRefunded?: (info: PassRefundInfo) => void;
+  onPongRtt?: (rttMs: number) => void;
 }
 
 export function useStreamSocket({
@@ -36,6 +38,7 @@ export function useStreamSocket({
   onControlReset,
   onPaymentConfirmed,
   onPassRefunded,
+  onPongRtt,
 }: UseStreamSocketOptions) {
   const [connected, setConnected] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
@@ -46,9 +49,10 @@ export function useStreamSocket({
   const seqRef = useRef(1);
   const attemptRef = useRef(0);
   const reconnectTimerRef = useRef<number | null>(null);
+  const wsRttMsRef = useRef(0);
 
-  const callbacksRef = useRef({ onControlReset, onPaymentConfirmed, onPassRefunded });
-  callbacksRef.current = { onControlReset, onPaymentConfirmed, onPassRefunded };
+  const callbacksRef = useRef({ onControlReset, onPaymentConfirmed, onPassRefunded, onPongRtt });
+  callbacksRef.current = { onControlReset, onPaymentConfirmed, onPassRefunded, onPongRtt };
 
   const syncAuth = useCallback(() => {
     const ws = wsRef.current;
@@ -88,12 +92,25 @@ export function useStreamSocket({
             controlToken: getControlToken() || undefined,
           })
         );
+        try {
+          ws.send(JSON.stringify({ type: 'ping', ts: performance.now() }));
+        } catch {
+          // ignore
+        }
       };
 
       ws.onmessage = (event) => {
         if (unmounted) return;
         try {
           const msg = JSON.parse(event.data);
+
+          if (msg.type === 'pong' && typeof msg.ts === 'number') {
+            const rtt = Math.max(0, performance.now() - msg.ts);
+            wsRttMsRef.current = rtt;
+            publishWsPongRtt(rtt);
+            callbacksRef.current.onPongRtt?.(rtt);
+            return;
+          }
 
           if (msg.type === 'state:sync' && msg.state) {
             setState(msg.state as ServerStateSnapshot);
@@ -182,8 +199,21 @@ export function useStreamSocket({
 
     connect();
 
+    const pingTimer = window.setInterval(() => {
+      if (unmounted || document.hidden) return;
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(JSON.stringify({ type: 'ping', ts: performance.now() }));
+        } catch {
+          // ignore
+        }
+      }
+    }, 1000);
+
     return () => {
       unmounted = true;
+      window.clearInterval(pingTimer);
       if (reconnectTimerRef.current) {
         window.clearTimeout(reconnectTimerRef.current);
       }

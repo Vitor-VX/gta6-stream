@@ -10,7 +10,11 @@ import {
   sendControlIceCandidate,
 } from '../utils/api';
 import { WebCodecsRenderer } from '../utils/WebCodecsRenderer';
-import { INPUT_DELAY_MS, InputBufferSync } from '../utils/InputBufferSync';
+import {
+  getCurrentDynamicDelay,
+  InputBufferSync,
+  subscribeWsPongRtt,
+} from '../utils/InputBufferSync';
 
 const BACKEND_ORIGIN = 'https://trediogold.online';
 const ICE_SERVERS: RTCIceServer[] = [
@@ -541,11 +545,15 @@ export function useWebRTCStream({
           sendRawNow(ev.message);
         }
       },
-      INPUT_DELAY_MS,
+      getCurrentDynamicDelay(),
       5
     );
     inputBufferSyncRef.current = sync;
+    const unsubscribePong = subscribeWsPongRtt((rttMs) => {
+      sync.updateDynamicDelay(rttMs);
+    });
     return () => {
+      unsubscribePong();
       sync.destroy();
       if (inputBufferSyncRef.current === sync) {
         inputBufferSyncRef.current = null;

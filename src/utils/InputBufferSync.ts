@@ -1,4 +1,41 @@
-export const INPUT_DELAY_MS = 0;
+export const INITIAL_DYNAMIC_DELAY_MS = 50;
+export const INPUT_DELAY_MS = INITIAL_DYNAMIC_DELAY_MS;
+export const DYNAMIC_DELAY_MARGIN_MS = 20;
+
+let sharedDynamicDelayMs = INITIAL_DYNAMIC_DELAY_MS;
+const wsPongListeners = new Set<(rttMs: number) => void>();
+
+export function computeNextDynamicDelay(currentDelayMs: number, rttMs: number): number {
+  if (!Number.isFinite(rttMs)) return currentDelayMs;
+  const safeCurrent = Number.isFinite(currentDelayMs) && currentDelayMs >= 0
+    ? currentDelayMs
+    : INITIAL_DYNAMIC_DELAY_MS;
+  const safeRtt = Math.max(0, rttMs);
+  return safeCurrent * 0.9 + (safeRtt + DYNAMIC_DELAY_MARGIN_MS) * 0.1;
+}
+
+export function publishWsPongRtt(rttMs: number): number {
+  sharedDynamicDelayMs = computeNextDynamicDelay(sharedDynamicDelayMs, rttMs);
+  wsPongListeners.forEach((listener) => {
+    try {
+      listener(rttMs);
+    } catch {
+      // ignore listener errors
+    }
+  });
+  return sharedDynamicDelayMs;
+}
+
+export function getCurrentDynamicDelay(): number {
+  return sharedDynamicDelayMs;
+}
+
+export function subscribeWsPongRtt(listener: (rttMs: number) => void): () => void {
+  wsPongListeners.add(listener);
+  return () => {
+    wsPongListeners.delete(listener);
+  };
+}
 
 interface QueuedInputEntry<T> {
   item: T;
@@ -7,7 +44,7 @@ interface QueuedInputEntry<T> {
 
 export class InputBufferSync<T> {
   private readonly onDispatch: (item: T) => void;
-  private delayMs: number;
+  private dynamicDelay: number;
   private readonly tickMs: number;
   private queue: QueuedInputEntry<T>[] = [];
   private headIdx = 0;
@@ -15,16 +52,19 @@ export class InputBufferSync<T> {
 
   constructor(
     onDispatch: (item: T) => void,
-    delayMs: number = INPUT_DELAY_MS,
+    initialDelayMs: number = INITIAL_DYNAMIC_DELAY_MS,
     tickMs: number = 5
   ) {
     this.onDispatch = onDispatch;
-    this.delayMs = Math.max(0, Number.isFinite(delayMs) ? delayMs : INPUT_DELAY_MS);
+    this.dynamicDelay = Math.max(
+      0,
+      Number.isFinite(initialDelayMs) ? initialDelayMs : INITIAL_DYNAMIC_DELAY_MS
+    );
     this.tickMs = Math.max(1, Number.isFinite(tickMs) ? tickMs : 5);
   }
 
   enqueue(item: T): void {
-    if (this.delayMs <= 0) {
+    if (this.dynamicDelay <= 0) {
       this.onDispatch(item);
       return;
     }
@@ -44,7 +84,7 @@ export class InputBufferSync<T> {
 
     while (this.headIdx < this.queue.length) {
       const entry = this.queue[this.headIdx];
-      if (now - entry.ts < this.delayMs) {
+      if (now - entry.ts < this.dynamicDelay) {
         break;
       }
       this.headIdx += 1;
@@ -68,15 +108,27 @@ export class InputBufferSync<T> {
     }
   };
 
+  updateDynamicDelay(rttMs: number): number {
+    this.dynamicDelay = computeNextDynamicDelay(this.dynamicDelay, rttMs);
+    if (this.dynamicDelay <= 0 && this.headIdx < this.queue.length) {
+      this.processQueue();
+    }
+    return this.dynamicDelay;
+  }
+
+  getDynamicDelay(): number {
+    return this.dynamicDelay;
+  }
+
   setDelayMs(delayMs: number): void {
-    this.delayMs = Math.max(0, Number.isFinite(delayMs) ? delayMs : 0);
-    if (this.delayMs === 0 && this.headIdx < this.queue.length) {
+    this.dynamicDelay = Math.max(0, Number.isFinite(delayMs) ? delayMs : 0);
+    if (this.dynamicDelay === 0 && this.headIdx < this.queue.length) {
       this.processQueue();
     }
   }
 
   getDelayMs(): number {
-    return this.delayMs;
+    return this.dynamicDelay;
   }
 
   getPendingCount(): number {

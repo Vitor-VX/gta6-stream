@@ -719,21 +719,26 @@
         });
       }
 
-      // ---------- Input Buffer Sync (50ms Xbox Cloud Gaming-style FIFO queue) ----------
-      var INPUT_DELAY_MS = 50;
+      // ---------- Input Buffer Sync Dinâmico (fila FIFO com dynamicDelay via WebSocket pong) ----------
+      var dynamicDelay = 50;
 
-      function createInputBufferSync(onDispatch, delayMs, tickMs) {
-        var delay = typeof delayMs === 'number' && delayMs >= 0 ? delayMs : INPUT_DELAY_MS;
+      function createInputBufferSync(onDispatch, getDelayMs, tickMs) {
         var intervalMs = typeof tickMs === 'number' && tickMs >= 1 ? tickMs : 5;
         var queue = [];
         var headIdx = 0;
         var timerId = null;
 
+        function resolveDelay() {
+          var d = typeof getDelayMs === 'function' ? getDelayMs() : getDelayMs;
+          return typeof d === 'number' && Number.isFinite(d) && d > 0 ? d : 0;
+        }
+
         function processQueue() {
           var now = performance.now();
+          var currentDelay = resolveDelay();
           while (headIdx < queue.length) {
             var entry = queue[headIdx];
-            if (now - entry.ts < delay) break;
+            if (now - entry.ts < currentDelay) break;
             headIdx += 1;
             try {
               onDispatch(entry.item);
@@ -754,7 +759,7 @@
 
         return {
           enqueue: function (item) {
-            if (delay <= 0) {
+            if (resolveDelay() <= 0) {
               onDispatch(item);
               return;
             }
@@ -820,7 +825,9 @@
             sendRawInput(ev.message);
           }
         },
-        INPUT_DELAY_MS,
+        function () {
+          return dynamicDelay;
+        },
         5
       );
 
@@ -942,7 +949,9 @@
           try {
             var msg = JSON.parse(ev.data);
             if (msg.type === 'pong' && typeof msg.ts === 'number') {
-              telemetry.wsRttMs = Math.max(0, performance.now() - msg.ts);
+              var rtt = Math.max(0, performance.now() - msg.ts);
+              telemetry.wsRttMs = rtt;
+              dynamicDelay = (dynamicDelay * 0.9) + ((rtt + 20) * 0.1);
             }
           } catch (e) {}
         };
@@ -1632,9 +1641,9 @@
       }, 2000);
 
       setInterval(function () {
-        if (!started || !telemetryEnabled || document.hidden) return;
+        if (!started || document.hidden) return;
         var now = performance.now();
-        if (inputChannel && inputChannel.readyState === 'open') {
+        if (telemetryEnabled && inputChannel && inputChannel.readyState === 'open') {
           try {
             inputChannel.send(JSON.stringify({ type: 'ping', ts: now, clientTs: now }));
           } catch (e) {}
