@@ -710,35 +710,53 @@
         });
       }
 
-      // ---------- Input DataChannel UDP (125Hz / 8ms polling via Web Worker + DataView 14 bytes) ----------
+      // ---------- Input DataChannel UDP (125Hz / 8ms polling via Web Worker + DataView 16 bytes) ----------
       var KEY_BIT_INDEX = {
         KeyW: 0,
-        ArrowUp: 0,
         KeyA: 1,
-        ArrowLeft: 1,
         KeyS: 2,
-        ArrowDown: 2,
         KeyD: 3,
-        ArrowRight: 3,
         ShiftLeft: 4,
         ShiftRight: 4,
         Space: 5,
+        KeyC: 6,
         ControlLeft: 6,
         ControlRight: 6,
-        KeyE: 7
+        KeyR: 7
       };
       var MOUSE_BUTTON_BIT_INDEX = { left: 0, right: 1, middle: 2 };
       var PAD_TO_KEY_BIT = {
-        DpadUp: 0,
-        DpadLeft: 1,
-        DpadDown: 2,
-        DpadRight: 3,
         L3: 4,
         Cross: 5,
         Circle: 6,
         Square: 7
       };
-      var PAD_TO_MOUSE_BIT = { R2: 0, L2: 1 };
+      var PAD_TO_MOUSE_BIT = {};
+      var KEY_TO_PAD_BIT = {
+        KeyF: 0,
+        Digit1: 1,
+        Numpad1: 1,
+        Digit2: 2,
+        Numpad2: 2,
+        ArrowUp: 5,
+        ArrowDown: 6,
+        ArrowLeft: 7,
+        ArrowRight: 8,
+        KeyE: 9
+      };
+      var PAD_TO_BUTTON_BIT = {
+        Triangle: 0,
+        R1: 1,
+        L2: 2,
+        L1: 3,
+        R2: 4,
+        DpadUp: 5,
+        DpadDown: 6,
+        DpadLeft: 7,
+        DpadRight: 8,
+        Share: 10,
+        Options: 11
+      };
 
       var currentState = {
         seq: 0,
@@ -755,9 +773,12 @@
 
       function recomputeMasks() {
         var kMask = 0;
+        var padMask = 0;
         heldKeys.forEach(function (code) {
           var bit = KEY_BIT_INDEX[code];
           if (bit !== undefined) kMask |= 1 << bit;
+          var pBit = KEY_TO_PAD_BIT[code];
+          if (pBit !== undefined) padMask |= 1 << pBit;
         });
         var mMask = 0;
         heldButtons.forEach(function (btn) {
@@ -769,9 +790,12 @@
           if (kBit !== undefined) kMask |= 1 << kBit;
           var mBit = PAD_TO_MOUSE_BIT[padBtn];
           if (mBit !== undefined) mMask |= 1 << mBit;
+          var bBit = PAD_TO_BUTTON_BIT[padBtn];
+          if (bBit !== undefined) padMask |= 1 << bBit;
         });
         currentState.keys = kMask & 0xff;
         currentState.mouseButtons = mMask & 0xff;
+        currentState.gamepad.buttons = padMask & 0xffff;
       }
 
       function syncWorkerMasks() {
@@ -779,6 +803,7 @@
         if (inputWorker) {
           inputWorker.postMessage({ type: 'keys', keys: currentState.keys });
           inputWorker.postMessage({ type: 'mouse_buttons', mouseButtons: currentState.mouseButtons });
+          inputWorker.postMessage({ type: 'pad_buttons', buttons: currentState.gamepad.buttons });
         }
       }
 
@@ -806,7 +831,7 @@
         var dy = Math.max(-32768, Math.min(32767, rawDy)) | 0;
         currentState.seq = (currentState.seq + 1) & 0xffff;
 
-        var buffer = new ArrayBuffer(14);
+        var buffer = new ArrayBuffer(16);
         var view = new DataView(buffer);
         view.setUint16(0, currentState.seq, true);
         view.setUint16(2, currentState.ack & 0xffff, true);
@@ -818,6 +843,7 @@
         view.setInt8(11, 0);
         view.setInt8(12, Math.max(-127, Math.min(127, Math.round(currentState.gamepad.leftY * 127))));
         view.setInt8(13, 0);
+        view.setUint16(14, currentState.gamepad.buttons & 0xffff, true);
         sendBinaryPacket(buffer, currentState.seq);
       }
 
@@ -839,6 +865,7 @@
             inputWorker.postMessage({ type: 'ack', ack: currentState.ack });
             inputWorker.postMessage({ type: 'keys', keys: currentState.keys });
             inputWorker.postMessage({ type: 'mouse_buttons', mouseButtons: currentState.mouseButtons });
+            inputWorker.postMessage({ type: 'pad_buttons', buttons: currentState.gamepad.buttons });
             inputWorker.postMessage({ type: 'start' });
             return;
           } catch (e) {
@@ -2013,11 +2040,16 @@
         updateCenterHint(locked);
       });
 
-      window.addEventListener('blur', function () {
+      function clearAllOnFocusLoss() {
         lastClientX = null;
         lastClientY = null;
         activeTouchLookId = null;
         releaseAll();
+      }
+
+      window.addEventListener('blur', clearAllOnFocusLoss);
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden) clearAllOnFocusLoss();
       });
 
       // ---------- DualSense Mobile Canvas Engine ----------

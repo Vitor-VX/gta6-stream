@@ -8,47 +8,69 @@ import {
 } from './api';
 
 export const INPUT_POLL_INTERVAL_MS = 8; // 125Hz
-export const INPUT_PACKET_BYTES = 14;
+export const INPUT_PACKET_BYTES = 16;
 const RIGHT_STICK_LOOK_SENSITIVITY = 14;
 const MAX_BUFFERED_AMOUNT_BYTES = 32768;
 
+// Byte 4 (keys uint8, bits 0..7): movimentação WASD + ações principais sem colisão
 export const KEY_BIT_INDEX: Record<string, number> = {
   KeyW: 0,
-  ArrowUp: 0,
   KeyA: 1,
-  ArrowLeft: 1,
   KeyS: 2,
-  ArrowDown: 2,
   KeyD: 3,
-  ArrowRight: 3,
   ShiftLeft: 4,
   ShiftRight: 4,
   Space: 5,
+  KeyC: 6,
   ControlLeft: 6,
   ControlRight: 6,
-  KeyE: 7,
+  KeyR: 7,
 };
 
-export const MOUSE_BUTTON_BIT_INDEX: Record<'left' | 'right' | 'middle', number> = {
-  left: 0,
-  right: 1,
-  middle: 2,
-};
-
-const PAD_TO_KEY_BIT: Record<string, number> = {
-  DpadUp: 0,
-  DpadLeft: 1,
-  DpadDown: 2,
-  DpadRight: 3,
+// Mapeamento DualSense -> Byte 4 (keys)
+export const PAD_TO_KEY_BIT: Record<string, number> = {
   L3: 4,
   Cross: 5,
   Circle: 6,
   Square: 7,
 };
 
-const PAD_TO_MOUSE_BIT: Record<string, number> = {
-  R2: 0,
-  L2: 1,
+// Byte 9 (mouseButtons uint8, bits 0..2): botões físicos do mouse
+export const MOUSE_BUTTON_BIT_INDEX: Record<'left' | 'right' | 'middle', number> = {
+  left: 0,
+  right: 1,
+  middle: 2,
+};
+
+// Mantido vazio para evitar colisão silenciosa entre clique do mouse e gatilhos L2/R2
+export const PAD_TO_MOUSE_BIT: Record<string, number> = {};
+
+// Bytes 14-15 (padButtons uint16 LE, bits 0..15): ações extras e DualSense dedicados
+export const KEY_TO_PAD_BIT: Record<string, number> = {
+  KeyF: 0, // Triangle
+  Digit1: 1, // R1
+  Numpad1: 1, // R1 (numpad alias)
+  Digit2: 2, // L2
+  Numpad2: 2, // L2 (numpad alias)
+  ArrowUp: 5, // DpadUp
+  ArrowDown: 6, // DpadDown
+  ArrowLeft: 7, // DpadLeft
+  ArrowRight: 8, // DpadRight
+  KeyE: 9, // Auxiliar E (sem conflito com KeyR)
+};
+
+export const PAD_TO_BUTTON_BIT: Record<string, number> = {
+  Triangle: 0,
+  R1: 1,
+  L2: 2,
+  L1: 3,
+  R2: 4,
+  DpadUp: 5,
+  DpadDown: 6,
+  DpadLeft: 7,
+  DpadRight: 8,
+  Share: 10,
+  Options: 11,
 };
 
 export interface InputChannelGamepadState {
@@ -191,33 +213,73 @@ export class InputDataChannel {
     return this.channel?.readyState === 'open';
   }
 
+  private focusListenersBound = false;
+
+  private handleWindowBlur = (): void => {
+    this.releaseAll();
+  };
+
+  private handleVisibilityChange = (): void => {
+    if (typeof document !== 'undefined' && document.hidden) {
+      this.releaseAll();
+    }
+  };
+
+  private bindFocusSafetyListeners(): void {
+    if (this.focusListenersBound || typeof window === 'undefined') return;
+    this.focusListenersBound = true;
+    window.addEventListener('blur', this.handleWindowBlur);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    }
+  }
+
+  private unbindFocusSafetyListeners(): void {
+    if (!this.focusListenersBound || typeof window === 'undefined') return;
+    this.focusListenersBound = false;
+    window.removeEventListener('blur', this.handleWindowBlur);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    }
+  }
+
   private recomputeMasks(): void {
     let keysMask = 0;
+    let padMask = 0;
+
     for (const code of this.heldKeyCodes) {
       const bit = KEY_BIT_INDEX[code];
       if (bit !== undefined) keysMask |= 1 << bit;
+      const padBit = KEY_TO_PAD_BIT[code];
+      if (padBit !== undefined) padMask |= 1 << padBit;
     }
+
     let mouseMask = 0;
     for (const btn of this.heldMouseButtons) {
       const bit = MOUSE_BUTTON_BIT_INDEX[btn];
       if (bit !== undefined) mouseMask |= 1 << bit;
     }
+
     for (const padBtn of this.heldPadButtons) {
       const kBit = PAD_TO_KEY_BIT[padBtn];
       if (kBit !== undefined) keysMask |= 1 << kBit;
       const mBit = PAD_TO_MOUSE_BIT[padBtn];
       if (mBit !== undefined) mouseMask |= 1 << mBit;
+      const bBit = PAD_TO_BUTTON_BIT[padBtn];
+      if (bBit !== undefined) padMask |= 1 << bBit;
     }
 
     currentState.keys = keysMask & 0xff;
     currentState.mouseButtons = mouseMask & 0xff;
+    currentState.gamepad.buttons = padMask & 0xffff;
   }
 
-  private syncWorkerKeysAndMouse(): void {
+  private syncWorkerMasks(): void {
     this.recomputeMasks();
     if (this.worker) {
       this.worker.postMessage({ type: 'keys', keys: currentState.keys });
       this.worker.postMessage({ type: 'mouse_buttons', mouseButtons: currentState.mouseButtons });
+      this.worker.postMessage({ type: 'pad_buttons', buttons: currentState.gamepad.buttons });
     }
   }
 
@@ -229,7 +291,7 @@ export class InputDataChannel {
     } else {
       if (!this.heldKeyCodes.delete(code)) return;
     }
-    this.syncWorkerKeysAndMouse();
+    this.syncWorkerMasks();
   }
 
   setMouseButtonHeld(button: 'left' | 'middle' | 'right', pressed: boolean): void {
@@ -240,7 +302,7 @@ export class InputDataChannel {
     } else {
       if (!this.heldMouseButtons.delete(button)) return;
     }
-    this.syncWorkerKeysAndMouse();
+    this.syncWorkerMasks();
   }
 
   addMouseDelta(dx: number, dy: number): void {
@@ -279,7 +341,7 @@ export class InputDataChannel {
     } else {
       if (!this.heldPadButtons.delete(buttonName)) return;
     }
-    this.syncWorkerKeysAndMouse();
+    this.syncWorkerMasks();
   }
 
   setStick(stick: 'left' | 'right', x: number, y: number): void {
@@ -375,6 +437,7 @@ export class InputDataChannel {
     view.setInt8(11, 0);
     view.setInt8(12, clampInt8(Math.round(currentState.gamepad.leftY * 127)));
     view.setInt8(13, 0);
+    view.setUint16(14, currentState.gamepad.buttons & 0xffff, true);
 
     this.sendBinaryBuffer(buffer, currentState.seq);
   };
@@ -404,6 +467,7 @@ export class InputDataChannel {
         worker.postMessage({ type: 'ack', ack: currentState.ack });
         worker.postMessage({ type: 'keys', keys: currentState.keys });
         worker.postMessage({ type: 'mouse_buttons', mouseButtons: currentState.mouseButtons });
+        worker.postMessage({ type: 'pad_buttons', buttons: currentState.gamepad.buttons });
         worker.postMessage({ type: 'stick', stick: 'left', x: currentState.gamepad.leftX, y: currentState.gamepad.leftY });
         worker.postMessage({ type: 'stick', stick: 'right', x: currentState.gamepad.rightX, y: currentState.gamepad.rightY });
         worker.postMessage({ type: 'start' });
@@ -603,6 +667,7 @@ export class InputDataChannel {
 
   async connect(): Promise<void> {
     this.active = true;
+    this.bindFocusSafetyListeners();
     if (this.connecting) return;
 
     const existingPeer = this.pc;
@@ -1050,6 +1115,7 @@ export class InputDataChannel {
   disconnect(): void {
     this.releaseAll();
     this.active = false;
+    this.unbindFocusSafetyListeners();
     this.closeTransportOnly(true);
     this.options.onPhaseChange?.('disconnected');
     this.options.onDiagnosticsChange?.({

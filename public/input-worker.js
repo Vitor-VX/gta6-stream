@@ -1,7 +1,7 @@
 'use strict';
 
 const POLL_INTERVAL_MS = 8;
-const PACKET_BYTES = 14;
+const PACKET_BYTES = 16;
 const RIGHT_STICK_LOOK_SENSITIVITY = 14;
 
 const currentState = {
@@ -77,6 +77,7 @@ function packAndEmit() {
   view.setInt8(11, 0);
   view.setInt8(12, clampInt8(Math.round(currentState.gamepad.leftY * 127)));
   view.setInt8(13, 0);
+  view.setUint16(14, currentState.gamepad.buttons & 0xffff, true);
 
   self.postMessage({ type: 'packet', seq: currentState.seq, buffer }, [buffer]);
 }

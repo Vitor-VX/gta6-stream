@@ -377,6 +377,10 @@ export const StreamPlayer = memo(function StreamPlayer({
       controlActionsRef.current.releaseAll();
     };
 
+    const handleVisibilityChange = () => {
+      if (document.hidden) handleBlur();
+    };
+
     const handleWheel = () => {};
 
     layer.addEventListener('pointerrawupdate', handleRawPointer, { passive: true });
@@ -392,6 +396,7 @@ export const StreamPlayer = memo(function StreamPlayer({
     document.addEventListener('fullscreenchange', handleFsChange);
     document.addEventListener('pointerlockchange', handleLockChange);
     window.addEventListener('blur', handleBlur);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       layer.removeEventListener('pointerrawupdate', handleRawPointer);
@@ -407,6 +412,7 @@ export const StreamPlayer = memo(function StreamPlayer({
       document.removeEventListener('fullscreenchange', handleFsChange);
       document.removeEventListener('pointerlockchange', handleLockChange);
       window.removeEventListener('blur', handleBlur);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);
 
@@ -696,7 +702,10 @@ export const StreamPlayer = memo(function StreamPlayer({
                   className={`${styles.modeSwitchBtn} ${
                     inputMode === 'kbm' ? styles.modeSwitchBtnActive : ''
                   }`}
-                  onClick={() => setInputMode('kbm')}
+                  onClick={() => {
+                    releaseAll();
+                    setInputMode('kbm');
+                  }}
                 >
                   <Keyboard size={13} />
                   <span>PC</span>
@@ -706,7 +715,10 @@ export const StreamPlayer = memo(function StreamPlayer({
                   className={`${styles.modeSwitchBtn} ${
                     inputMode === 'mobile' ? styles.modeSwitchBtnActive : ''
                   }`}
-                  onClick={() => setInputMode('mobile')}
+                  onClick={() => {
+                    releaseAll();
+                    setInputMode('mobile');
+                  }}
                 >
                   <Smartphone size={13} />
                   <span>DualSense</span>

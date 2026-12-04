@@ -428,6 +428,10 @@ export function PlayPage({
       inputActionsRef.current.releaseAll();
     };
 
+    const handleVisibilityChange = () => {
+      if (document.hidden) handleBlur();
+    };
+
     layer.addEventListener('pointerrawupdate', handleRawPointer, { passive: true });
     layer.addEventListener('mousemove', handleMouseMove, { passive: true });
     layer.addEventListener('mousedown', handleMouseDown);
@@ -444,6 +448,7 @@ export function PlayPage({
     document.addEventListener('mouseup', handleMouseUp);
     document.addEventListener('pointerlockchange', handleLockChange);
     window.addEventListener('blur', handleBlur);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       layer.removeEventListener('pointerrawupdate', handleRawPointer);
@@ -462,6 +467,7 @@ export function PlayPage({
       document.removeEventListener('mouseup', handleMouseUp);
       document.removeEventListener('pointerlockchange', handleLockChange);
       window.removeEventListener('blur', handleBlur);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);
 

@@ -1,7 +1,7 @@
 'use strict';
 
 const POLL_INTERVAL_MS = 8;
-const PACKET_BYTES = 14;
+const PACKET_BYTES = 16;
 const RIGHT_STICK_LOOK_SENSITIVITY = 14;
 
 const currentState = {
@@ -71,7 +71,7 @@ function packAndEmit() {
   view.setUint16(0, currentState.seq, true);
   // 2-3: ACK (uint16)
   view.setUint16(2, currentState.ack & 0xffff, true);
-  // 4: Botões do teclado (uint8 bitmask)
+  // 4: Botões principais do teclado/ações (uint8 bitmask)
   view.setUint8(4, currentState.keys & 0xff);
   // 5-6: Mouse Delta X (int16)
   view.setInt16(5, dx, true);
@@ -79,12 +79,14 @@ function packAndEmit() {
   view.setInt16(7, dy, true);
   // 9: Botões do mouse (uint8 bitmask)
   view.setUint8(9, currentState.mouseButtons & 0xff);
-  // 10-11: Analógico Esquerdo X (int8)
+  // 10-11: Analógico Esquerdo X (int8) + reservado 0
   view.setInt8(10, clampInt8(Math.round(currentState.gamepad.leftX * 127)));
   view.setInt8(11, 0);
-  // 12-13: Analógico Esquerdo Y (int8)
+  // 12-13: Analógico Esquerdo Y (int8) + reservado 0
   view.setInt8(12, clampInt8(Math.round(currentState.gamepad.leftY * 127)));
   view.setInt8(13, 0);
+  // 14-15: Ações extras / DualSense padButtons (uint16 bitmask)
+  view.setUint16(14, currentState.gamepad.buttons & 0xffff, true);
 
   self.postMessage({ type: 'packet', seq: currentState.seq, buffer }, [buffer]);
 }

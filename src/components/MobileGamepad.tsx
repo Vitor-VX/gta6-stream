@@ -757,6 +757,10 @@ export const MobileGamepad = memo(function MobileGamepad({
       scheduleDraw();
     };
 
+    const handleVisibilityChange = () => {
+      if (document.hidden) handleBlur();
+    };
+
     const handleWheel = () => {};
 
     const ro = new ResizeObserver(() => scheduleDraw());
@@ -772,6 +776,7 @@ export const MobileGamepad = memo(function MobileGamepad({
     window.addEventListener('mousemove', handleWindowMouseMove, { passive: true });
     window.addEventListener('mouseup', handleWindowMouseUp);
     window.addEventListener('blur', handleBlur);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       redrawRef.current = null;
@@ -786,6 +791,7 @@ export const MobileGamepad = memo(function MobileGamepad({
       window.removeEventListener('mousemove', handleWindowMouseMove);
       window.removeEventListener('mouseup', handleWindowMouseUp);
       window.removeEventListener('blur', handleBlur);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);
 
