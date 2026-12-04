@@ -689,15 +689,26 @@
         return out;
       }
 
-      function applyLowBufferHint(peer) {
+      function forceReceiverZeroBuffer(r) {
+        if (!r) return;
+        if ('playoutDelayHint' in r) {
+          try {
+            r.playoutDelayHint = 0;
+          } catch (e) {}
+        }
+        if ('jitterBufferTarget' in r) {
+          try {
+            r.jitterBufferTarget = 0;
+          } catch (e) {}
+        }
+      }
+
+      function applyLowBufferHint(peer, extraReceiver) {
+        forceReceiverZeroBuffer(extraReceiver);
         if (!peer || typeof peer.getReceivers !== 'function') return;
         var receivers = peer.getReceivers();
         for (var i = 0; i < receivers.length; i += 1) {
-          var r = receivers[i];
-          try {
-            if ('jitterBufferTarget' in r) r.jitterBufferTarget = 0;
-            if ('playoutDelayHint' in r) r.playoutDelayHint = 0;
-          } catch (e) {}
+          forceReceiverZeroBuffer(receivers[i]);
         }
       }
 
@@ -1395,8 +1406,10 @@
         prevJb = { delay: 0, emitted: 0 };
         prevPackets = { lost: 0, received: 0, smoothedPct: 0 };
 
-        peer.addTransceiver('video', { direction: 'recvonly' });
-        peer.addTransceiver('audio', { direction: 'recvonly' });
+        var videoTransceiver = peer.addTransceiver('video', { direction: 'recvonly' });
+        var audioTransceiver = peer.addTransceiver('audio', { direction: 'recvonly' });
+        forceReceiverZeroBuffer(videoTransceiver.receiver);
+        forceReceiverZeroBuffer(audioTransceiver.receiver);
         applyLowBufferHint(peer);
 
         var stream = new MediaStream();
@@ -1414,7 +1427,7 @@
         videoRenderer = renderer;
 
         peer.ontrack = function (ev) {
-          applyLowBufferHint(peer);
+          applyLowBufferHint(peer, ev.receiver);
           var targetStream = ev.streams && ev.streams[0] ? ev.streams[0] : stream;
           if (!eventStreamsHasTrack(ev, stream)) {
             stream.addTrack(ev.track);
@@ -1434,11 +1447,19 @@
         peer.onconnectionstatechange = function () {
           if (videoPeer !== peer) return;
           if (peer.connectionState === 'connected') {
+            applyLowBufferHint(peer);
             whepStatus = 'ao vivo (' + renderer.getMode() + ')';
           } else if (peer.connectionState === 'failed' || peer.connectionState === 'disconnected') {
             whepStatus = 'reconectando...';
             if (videoReconnectTimer) clearTimeout(videoReconnectTimer);
             videoReconnectTimer = setTimeout(connectWhep, 2000);
+          }
+        };
+
+        peer.oniceconnectionstatechange = function () {
+          if (videoPeer !== peer) return;
+          if (peer.iceConnectionState === 'connected' || peer.iceConnectionState === 'completed') {
+            applyLowBufferHint(peer);
           }
         };
 
@@ -1545,6 +1566,7 @@
         if (!started || !telemetryEnabled || document.hidden || statsPending) return;
         if (controlPeer) inspectCandidatePair(controlPeer);
         if (!videoPeer) return;
+        applyLowBufferHint(videoPeer);
         statsPending = true;
         try {
           var stats = await videoPeer.getStats();

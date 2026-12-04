@@ -100,25 +100,33 @@ function decodeChannelData(data: unknown): string {
   return String(data);
 }
 
-function applyLowBufferHint(pc: RTCPeerConnection | null): void {
-  if (!pc || typeof pc.getReceivers !== 'function') return;
-  for (const receiver of pc.getReceivers()) {
+function forceReceiverZeroBuffer(receiver: RTCRtpReceiver | null | undefined): void {
+  if (!receiver) return;
+  const r = receiver as RTCRtpReceiver & {
+    jitterBufferTarget?: number | null;
+    playoutDelayHint?: number;
+  };
+  if ('playoutDelayHint' in r) {
     try {
-      const r = receiver as RTCRtpReceiver & {
-        jitterBufferTarget?: number | null;
-        playoutDelayHint?: number;
-      };
-      if ('jitterBufferTarget' in r) {
-        // Request the browser's minimum safe buffering for interactive play.
-        // This is a hint, not a guarantee: network recovery can require more.
-        r.jitterBufferTarget = 0;
-      }
-      if ('playoutDelayHint' in r) {
-        r.playoutDelayHint = 0;
-      }
+      r.playoutDelayHint = 0;
     } catch {
       // ignore unsupported browser property
     }
+  }
+  if ('jitterBufferTarget' in r) {
+    try {
+      r.jitterBufferTarget = 0;
+    } catch {
+      // ignore unsupported browser property
+    }
+  }
+}
+
+function applyLowBufferHint(pc: RTCPeerConnection | null, extraReceiver?: RTCRtpReceiver): void {
+  forceReceiverZeroBuffer(extraReceiver);
+  if (!pc || typeof pc.getReceivers !== 'function') return;
+  for (const receiver of pc.getReceivers()) {
+    forceReceiverZeroBuffer(receiver);
   }
 }
 
@@ -1017,8 +1025,10 @@ export function useWebRTCStream({
     prevJbRef.current = { delay: 0, emitted: 0 };
     prevPacketsRef.current = { lost: 0, received: 0, smoothedPct: 0 };
 
-    peer.addTransceiver('video', { direction: 'recvonly' });
-    peer.addTransceiver('audio', { direction: 'recvonly' });
+    const videoTransceiver = peer.addTransceiver('video', { direction: 'recvonly' });
+    const audioTransceiver = peer.addTransceiver('audio', { direction: 'recvonly' });
+    forceReceiverZeroBuffer(videoTransceiver.receiver);
+    forceReceiverZeroBuffer(audioTransceiver.receiver);
     applyLowBufferHint(peer);
 
     const stream = new MediaStream();
@@ -1035,7 +1045,7 @@ export function useWebRTCStream({
     rendererRef.current = renderer;
 
     peer.ontrack = (event) => {
-      applyLowBufferHint(peer);
+      applyLowBufferHint(peer, event.receiver);
 
       const targetStream = event.streams && event.streams[0] ? event.streams[0] : stream;
       if (!event.streams || !event.streams[0]) {
@@ -1059,6 +1069,7 @@ export function useWebRTCStream({
     peer.onconnectionstatechange = () => {
       if (videoPeerRef.current !== peer) return;
       if (peer.connectionState === 'connected') {
+        applyLowBufferHint(peer);
         setVideoPhase('live');
         setStatusDetail('Transmissão WebRTC conectada');
       } else if (peer.connectionState === 'failed' || peer.connectionState === 'disconnected') {
@@ -1066,6 +1077,13 @@ export function useWebRTCStream({
         setStatusDetail('Conexão oscilou — procurando servidor automaticamente...');
         if (videoReconnectRef.current) window.clearTimeout(videoReconnectRef.current);
         videoReconnectRef.current = window.setTimeout(() => void startVideo(), 2000);
+      }
+    };
+
+    peer.oniceconnectionstatechange = () => {
+      if (videoPeerRef.current !== peer) return;
+      if (peer.iceConnectionState === 'connected' || peer.iceConnectionState === 'completed') {
+        applyLowBufferHint(peer);
       }
     };
 
@@ -1229,6 +1247,7 @@ export function useWebRTCStream({
       }
       const pc = videoPeerRef.current;
       if (!pc) return;
+      applyLowBufferHint(pc);
       statsPending = true;
       try {
         const stats = await pc.getStats();
