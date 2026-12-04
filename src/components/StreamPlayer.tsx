@@ -58,6 +58,7 @@ export const StreamPlayer = memo(function StreamPlayer({
 }: StreamPlayerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const focusLayerRef = useRef<HTMLDivElement | null>(null);
   const monetagBoxRef = useRef<HTMLDivElement | null>(null);
 
@@ -193,6 +194,7 @@ export const StreamPlayer = memo(function StreamPlayer({
     controlEnabled,
     telemetryEnabled: showHud,
     videoRef,
+    canvasRef,
   });
 
   useEffect(() => {
@@ -454,7 +456,7 @@ export const StreamPlayer = memo(function StreamPlayer({
   return (
     <section className={styles.playerShell} ref={containerRef} aria-label="Transmissão GTA VI">
       <div className={styles.viewport}>
-        <WhepVideoSurface videoRef={videoRef} className={styles.videoEl} />
+        <WhepVideoSurface videoRef={videoRef} canvasRef={canvasRef} className={styles.videoEl} />
 
         <div
           ref={focusLayerRef}

@@ -47,6 +47,7 @@ export function PlayPage({
 }: PlayPageProps) {
   const shellRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const focusLayerRef = useRef<HTMLDivElement | null>(null);
   const timerValueRef = useRef<HTMLSpanElement | null>(null);
   const phaseEndsAtRef = useRef<number | null>(initialPhaseEndsAt);
@@ -96,6 +97,7 @@ export function PlayPage({
     controlEnabled: !endedMessage,
     telemetryEnabled,
     videoRef,
+    canvasRef,
   });
 
   const inputModeRef = useRef<InputMode>(inputMode);
@@ -615,7 +617,7 @@ export function PlayPage({
       </header>
 
       <div className={styles.stageWrap}>
-        <WhepVideoSurface videoRef={videoRef} className={styles.videoEl} />
+        <WhepVideoSurface videoRef={videoRef} canvasRef={canvasRef} className={styles.videoEl} />
 
         <div ref={focusLayerRef} className={styles.focusLayer} />
 

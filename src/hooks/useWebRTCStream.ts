@@ -9,6 +9,7 @@ import {
   normalizeIceServers,
   sendControlIceCandidate,
 } from '../utils/api';
+import { WebCodecsRenderer } from '../utils/WebCodecsRenderer';
 
 const BACKEND_ORIGIN = 'https://trediogold.online';
 const ICE_SERVERS: RTCIceServer[] = [
@@ -78,6 +79,7 @@ interface UseWebRTCStreamOptions {
   controlEnabled: boolean;
   telemetryEnabled?: boolean;
   videoRef: React.RefObject<HTMLVideoElement | null>;
+  canvasRef?: React.RefObject<HTMLCanvasElement | null>;
 }
 
 function sanitizeSdp(sdp: string): string {
@@ -139,6 +141,7 @@ export function useWebRTCStream({
   controlEnabled,
   telemetryEnabled = false,
   videoRef,
+  canvasRef,
 }: UseWebRTCStreamOptions) {
   const [videoPhase, setVideoPhase] = useState<VideoPhase>('idle');
   const [inputPhase, setInputPhase] = useState<InputPhase>('disconnected');
@@ -188,6 +191,7 @@ export function useWebRTCStream({
 
   const videoPeerRef = useRef<RTCPeerConnection | null>(null);
   const videoReconnectRef = useRef<number | null>(null);
+  const rendererRef = useRef<WebCodecsRenderer | null>(null);
   const inputPeerRef = useRef<RTCPeerConnection | null>(null);
   const inputChannelRef = useRef<RTCDataChannel | null>(null);
   const mouseChannelRef = useRef<RTCDataChannel | null>(null);
@@ -975,6 +979,10 @@ export function useWebRTCStream({
   const startVideo = useCallback(async () => {
     if (!enabled) return;
 
+    if (rendererRef.current) {
+      rendererRef.current.destroy();
+      rendererRef.current = null;
+    }
     if (videoPeerRef.current) {
       videoPeerRef.current.onconnectionstatechange = null;
       videoPeerRef.current.close();
@@ -1014,10 +1022,17 @@ export function useWebRTCStream({
     applyLowBufferHint(peer);
 
     const stream = new MediaStream();
-    const videoEl = videoRef.current;
-    if (videoEl) {
-      videoEl.srcObject = stream;
-    }
+    const renderer = new WebCodecsRenderer({
+      onRenderDelayMs: (delayMs) => {
+        if (!telemetryEnabledRef.current) return;
+        telemetryRef.current.renderDelayMs = delayMs;
+        telemetryRef.current.maxRenderDelayMs = Math.max(
+          telemetryRef.current.maxRenderDelayMs,
+          delayMs
+        );
+      },
+    });
+    rendererRef.current = renderer;
 
     peer.ontrack = (event) => {
       applyLowBufferHint(peer);
@@ -1029,11 +1044,12 @@ export function useWebRTCStream({
         }
       }
 
-      if (videoRef.current) {
-        if (videoRef.current.srcObject !== targetStream) {
-          videoRef.current.srcObject = targetStream;
-        }
-        void videoRef.current.play().catch(() => undefined);
+      if (rendererRef.current === renderer) {
+        renderer.attachMediaStream(
+          targetStream,
+          canvasRef?.current ?? null,
+          videoRef.current
+        );
       }
 
       setVideoPhase('live');
@@ -1080,6 +1096,10 @@ export function useWebRTCStream({
       await peer.setRemoteDescription({ type: 'answer', sdp: answerSdp });
       applyLowBufferHint(peer);
     } catch {
+      if (rendererRef.current === renderer) {
+        renderer.destroy();
+        rendererRef.current = null;
+      }
       peer.close();
       if (videoPeerRef.current === peer) {
         videoPeerRef.current = null;
@@ -1088,7 +1108,7 @@ export function useWebRTCStream({
       setStatusDetail('Aguardando retorno da transmissão... Reconectando automaticamente.');
       videoReconnectRef.current = window.setTimeout(() => void startVideo(), 4000);
     }
-  }, [enabled, videoRef]);
+  }, [canvasRef, enabled, videoRef]);
 
   // Manage video peer lifecycle
   useEffect(() => {
@@ -1096,6 +1116,10 @@ export function useWebRTCStream({
     void startVideo();
     return () => {
       if (videoReconnectRef.current) window.clearTimeout(videoReconnectRef.current);
+      if (rendererRef.current) {
+        rendererRef.current.destroy();
+        rendererRef.current = null;
+      }
       if (videoPeerRef.current) {
         videoPeerRef.current.close();
         videoPeerRef.current = null;

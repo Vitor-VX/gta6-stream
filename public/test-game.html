@@ -413,6 +413,7 @@
     </header>
 
     <main id="stageWrap" class="stage-wrap">
+      <canvas id="whepCanvas" class="video-el" style="display: none; object-fit: contain;"></canvas>
       <video id="whepVideo" class="video-el" autoplay playsinline disablepictureinpicture></video>
       <div id="focusLayer" class="focus-layer"></div>
 
@@ -495,6 +496,7 @@
     </div>
   </div>
 
+  <script src="/webcodecs-renderer.js"></script>
   <script>
     (function () {
       'use strict';
@@ -515,6 +517,7 @@
       var pickMobileBtn = document.getElementById('pickMobileBtn');
       var appShell = document.getElementById('appShell');
       var stageWrap = document.getElementById('stageWrap');
+      var canvasEl = document.getElementById('whepCanvas');
       var videoEl = document.getElementById('whepVideo');
       var focusLayer = document.getElementById('focusLayer');
       var centerHint = document.getElementById('centerHint');
@@ -564,6 +567,7 @@
 
       var videoPeer = null;
       var videoReconnectTimer = null;
+      var videoRenderer = null;
 
       var controlPeer = null;
       var inputChannel = null;
@@ -1353,6 +1357,10 @@
 
       async function connectWhep() {
         if (!started) return;
+        if (videoRenderer) {
+          videoRenderer.destroy();
+          videoRenderer = null;
+        }
         if (videoPeer) {
           videoPeer.onconnectionstatechange = null;
           videoPeer.ontrack = null;
@@ -1392,28 +1400,41 @@
         applyLowBufferHint(peer);
 
         var stream = new MediaStream();
-        videoEl.srcObject = stream;
+        var renderer = new window.WebCodecsRenderer({
+          workerUrl: '/video-worker.js',
+          onModeChange: function (mode) {
+            whepStatus = 'ao vivo (' + mode + ')';
+          },
+          onRenderDelayMs: function (delayMs) {
+            if (!telemetryEnabled) return;
+            telemetry.renderDelayMs = delayMs;
+            telemetry.maxRenderDelayMs = Math.max(telemetry.maxRenderDelayMs, delayMs);
+          }
+        });
+        videoRenderer = renderer;
 
         peer.ontrack = function (ev) {
           applyLowBufferHint(peer);
           var targetStream = ev.streams && ev.streams[0] ? ev.streams[0] : stream;
-          if (!ev.streams || !ev.streams[0]) {
-            if (stream.getTracks().indexOf(ev.track) === -1) {
-              stream.addTrack(ev.track);
-            }
-          }
-          if (videoEl.srcObject !== targetStream) {
-            videoEl.srcObject = targetStream;
+          if (!eventStreamsHasTrack(ev, stream)) {
+            stream.addTrack(ev.track);
           }
           videoEl.muted = muted;
-          videoEl.play().catch(function () {});
-          whepStatus = 'ao vivo';
+          if (videoRenderer === renderer) {
+            renderer.attachMediaStream(targetStream, canvasEl, videoEl);
+          }
+          whepStatus = 'ao vivo (' + renderer.getMode() + ')';
         };
+
+        function eventStreamsHasTrack(ev, fallbackStream) {
+          if (ev.streams && ev.streams[0]) return true;
+          return fallbackStream.getTracks().indexOf(ev.track) !== -1;
+        }
 
         peer.onconnectionstatechange = function () {
           if (videoPeer !== peer) return;
           if (peer.connectionState === 'connected') {
-            whepStatus = 'ao vivo';
+            whepStatus = 'ao vivo (' + renderer.getMode() + ')';
           } else if (peer.connectionState === 'failed' || peer.connectionState === 'disconnected') {
             whepStatus = 'reconectando...';
             if (videoReconnectTimer) clearTimeout(videoReconnectTimer);
@@ -1448,6 +1469,10 @@
           await peer.setRemoteDescription({ type: 'answer', sdp: answer });
           applyLowBufferHint(peer);
         } catch (err) {
+          if (videoRenderer === renderer) {
+            renderer.destroy();
+            videoRenderer = null;
+          }
           try {
             peer.close();
           } catch (e) {}
