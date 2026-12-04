@@ -1,0 +1,148 @@
+'use strict';
+
+const POLL_INTERVAL_MS = 8;
+const PACKET_BYTES = 14;
+const RIGHT_STICK_LOOK_SENSITIVITY = 14;
+
+const currentState = {
+  seq: 0,
+  ack: 0,
+  keys: 0,
+  mouseX: 0,
+  mouseY: 0,
+  mouseButtons: 0,
+  gamepad: {
+    leftX: 0,
+    leftY: 0,
+    rightX: 0,
+    rightY: 0,
+    buttons: 0,
+  },
+};
+
+let pollTimer = null;
+
+function clampInt16(value) {
+  if (value > 32767) return 32767;
+  if (value < -32768) return -32768;
+  return value | 0;
+}
+
+function clampInt8(value) {
+  if (value > 127) return 127;
+  if (value < -127) return -127;
+  return value | 0;
+}
+
+function resetActiveInputs() {
+  currentState.keys = 0;
+  currentState.mouseX = 0;
+  currentState.mouseY = 0;
+  currentState.mouseButtons = 0;
+  currentState.gamepad.leftX = 0;
+  currentState.gamepad.leftY = 0;
+  currentState.gamepad.rightX = 0;
+  currentState.gamepad.rightY = 0;
+  currentState.gamepad.buttons = 0;
+}
+
+function packAndEmit() {
+  const rx = currentState.gamepad.rightX;
+  const ry = currentState.gamepad.rightY;
+  if (Math.abs(rx) > 0.05 || Math.abs(ry) > 0.05) {
+    currentState.mouseX += rx * RIGHT_STICK_LOOK_SENSITIVITY;
+    currentState.mouseY += ry * RIGHT_STICK_LOOK_SENSITIVITY;
+  }
+
+  const rawDx = Math.trunc(currentState.mouseX);
+  const rawDy = Math.trunc(currentState.mouseY);
+  if (rawDx !== 0) currentState.mouseX -= rawDx;
+  if (rawDy !== 0) currentState.mouseY -= rawDy;
+
+  const dx = clampInt16(rawDx);
+  const dy = clampInt16(rawDy);
+
+  currentState.seq = (currentState.seq + 1) & 0xffff;
+
+  const buffer = new ArrayBuffer(PACKET_BYTES);
+  const view = new DataView(buffer);
+
+  view.setUint16(0, currentState.seq, true);
+  view.setUint16(2, currentState.ack & 0xffff, true);
+  view.setUint8(4, currentState.keys & 0xff);
+  view.setInt16(5, dx, true);
+  view.setInt16(7, dy, true);
+  view.setUint8(9, currentState.mouseButtons & 0xff);
+  view.setInt8(10, clampInt8(Math.round(currentState.gamepad.leftX * 127)));
+  view.setInt8(11, 0);
+  view.setInt8(12, clampInt8(Math.round(currentState.gamepad.leftY * 127)));
+  view.setInt8(13, 0);
+
+  self.postMessage({ type: 'packet', seq: currentState.seq, buffer }, [buffer]);
+}
+
+function startPolling() {
+  if (pollTimer !== null) return;
+  pollTimer = setInterval(packAndEmit, POLL_INTERVAL_MS);
+}
+
+function stopPolling() {
+  if (pollTimer !== null) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+}
+
+self.onmessage = function (event) {
+  const msg = event.data;
+  if (!msg || typeof msg !== 'object') return;
+
+  switch (msg.type) {
+    case 'start':
+      startPolling();
+      break;
+    case 'stop':
+      stopPolling();
+      resetActiveInputs();
+      break;
+    case 'keys':
+      currentState.keys = Number(msg.keys || 0) & 0xff;
+      break;
+    case 'mouse_buttons':
+      currentState.mouseButtons = Number(msg.mouseButtons || 0) & 0xff;
+      break;
+    case 'mouse_delta': {
+      const dx = Number(msg.dx);
+      const dy = Number(msg.dy);
+      if (Number.isFinite(dx)) currentState.mouseX += dx;
+      if (Number.isFinite(dy)) currentState.mouseY += dy;
+      break;
+    }
+    case 'stick': {
+      const x = Number.isFinite(msg.x) ? Math.max(-1, Math.min(1, Number(msg.x))) : 0;
+      const y = Number.isFinite(msg.y) ? Math.max(-1, Math.min(1, Number(msg.y))) : 0;
+      if (msg.stick === 'right') {
+        currentState.gamepad.rightX = x;
+        currentState.gamepad.rightY = y;
+      } else {
+        currentState.gamepad.leftX = x;
+        currentState.gamepad.leftY = y;
+      }
+      break;
+    }
+    case 'pad_buttons':
+      currentState.gamepad.buttons = Number(msg.buttons || 0) >>> 0;
+      break;
+    case 'ack':
+      currentState.ack = Number(msg.ack || 0) & 0xffff;
+      break;
+    case 'release_all':
+      resetActiveInputs();
+      if (pollTimer !== null) {
+        packAndEmit();
+      }
+      break;
+    default:
+      break;
+  }
+};

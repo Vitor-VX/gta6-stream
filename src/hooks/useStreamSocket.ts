@@ -1,16 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatMessage, ServerStateSnapshot } from '../../shared/types';
 import { getControlToken, getUserToken, setControlToken } from '../utils/api';
-import { publishWsPongRtt } from '../utils/InputBufferSync';
-
-export interface ControlInputPayload {
-  kind: 'keydown' | 'keyup' | 'mousemove' | 'mousedown' | 'mouseup' | 'touch_btn' | 'reset';
-  code?: string;
-  button?: number;
-  dx?: number;
-  dy?: number;
-  pressed?: boolean;
-}
 
 export interface PassRefundInfo {
   minutes: number;
@@ -30,7 +20,6 @@ interface UseStreamSocketOptions {
   onControlReset?: (info: ControlResetInfo) => void;
   onPaymentConfirmed?: (info: { orderId: string; kind: string; amountBrl: number; username: string }) => void;
   onPassRefunded?: (info: PassRefundInfo) => void;
-  onPongRtt?: (rttMs: number) => void;
 }
 
 export function useStreamSocket({
@@ -38,7 +27,6 @@ export function useStreamSocket({
   onControlReset,
   onPaymentConfirmed,
   onPassRefunded,
-  onPongRtt,
 }: UseStreamSocketOptions) {
   const [connected, setConnected] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
@@ -46,13 +34,11 @@ export function useStreamSocket({
   const [state, setState] = useState<ServerStateSnapshot | null>(null);
   const [socketError, setSocketError] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
-  const seqRef = useRef(1);
   const attemptRef = useRef(0);
   const reconnectTimerRef = useRef<number | null>(null);
-  const wsRttMsRef = useRef(0);
 
-  const callbacksRef = useRef({ onControlReset, onPaymentConfirmed, onPassRefunded, onPongRtt });
-  callbacksRef.current = { onControlReset, onPaymentConfirmed, onPassRefunded, onPongRtt };
+  const callbacksRef = useRef({ onControlReset, onPaymentConfirmed, onPassRefunded });
+  callbacksRef.current = { onControlReset, onPaymentConfirmed, onPassRefunded };
 
   const syncAuth = useCallback(() => {
     const ws = wsRef.current;
@@ -92,25 +78,12 @@ export function useStreamSocket({
             controlToken: getControlToken() || undefined,
           })
         );
-        try {
-          ws.send(JSON.stringify({ type: 'ping', ts: performance.now() }));
-        } catch {
-          // ignore
-        }
       };
 
       ws.onmessage = (event) => {
         if (unmounted) return;
         try {
           const msg = JSON.parse(event.data);
-
-          if (msg.type === 'pong' && typeof msg.ts === 'number') {
-            const rtt = Math.max(0, performance.now() - msg.ts);
-            wsRttMsRef.current = rtt;
-            publishWsPongRtt(rtt);
-            callbacksRef.current.onPongRtt?.(rtt);
-            return;
-          }
 
           if (msg.type === 'state:sync' && msg.state) {
             setState(msg.state as ServerStateSnapshot);
@@ -160,17 +133,11 @@ export function useStreamSocket({
 
           if (msg.type === 'control:reset') {
             setControlToken(null);
-            seqRef.current = 1;
             callbacksRef.current.onControlReset?.({
               reason: String(msg.reason || 'turn_ended'),
               previousPlayerId: typeof msg.previousPlayerId === 'string' ? msg.previousPlayerId : null,
               previousPlayer: typeof msg.previousPlayer === 'string' ? msg.previousPlayer : null,
             });
-            return;
-          }
-
-          if (msg.type === 'control:rejected') {
-            setSocketError(msg.reason || 'Comando de controle rejeitado.');
             return;
           }
 
@@ -199,21 +166,8 @@ export function useStreamSocket({
 
     connect();
 
-    const pingTimer = window.setInterval(() => {
-      if (unmounted || document.hidden) return;
-      const ws = wsRef.current;
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        try {
-          ws.send(JSON.stringify({ type: 'ping', ts: performance.now() }));
-        } catch {
-          // ignore
-        }
-      }
-    }, 1000);
-
     return () => {
       unmounted = true;
-      window.clearInterval(pingTimer);
       if (reconnectTimerRef.current) {
         window.clearTimeout(reconnectTimerRef.current);
       }
@@ -232,28 +186,6 @@ export function useStreamSocket({
     return true;
   }, []);
 
-  const sendControlInput = useCallback(
-    (channel: 'input' | 'mouse', payload: ControlInputPayload): boolean => {
-      const controlToken = getControlToken();
-      const ws = wsRef.current;
-      if (!controlToken || !ws || ws.readyState !== WebSocket.OPEN) {
-        return false;
-      }
-      const seq = seqRef.current++;
-      ws.send(
-        JSON.stringify({
-          type: 'control:input',
-          controlToken,
-          seq,
-          channel,
-          payload,
-        })
-      );
-      return true;
-    },
-    []
-  );
-
   const clearSocketError = useCallback(() => setSocketError(null), []);
 
   return {
@@ -265,6 +197,5 @@ export function useStreamSocket({
     clearSocketError,
     syncAuth,
     sendChatMessage,
-    sendControlInput,
   };
 }

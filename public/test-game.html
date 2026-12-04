@@ -474,8 +474,8 @@
             <span id="mPeerIce" class="hud-val">new / new (new)</span>
           </div>
           <div class="hud-row">
-            <span class="hud-label">Canais input / mouse</span>
-            <span id="mChannels" class="hud-val">closed / closed</span>
+            <span class="hud-label">Canal Input (UDP)</span>
+            <span id="mChannels" class="hud-val">UDP closed</span>
           </div>
           <div class="hud-row">
             <span class="hud-label">Rota ICE / Candidatos</span>
@@ -507,8 +507,6 @@
         { urls: 'stun:stun.l.google.com:19302' },
         { urls: 'stun:stun1.l.google.com:19302' }
       ];
-      var MOUSE_PKT_DELTA = 1;
-      var MOUSE_PKT_DELTA_TS = 6;
       var STICK_DEADZONE = 0.06;
 
       // DOM refs
@@ -571,7 +569,6 @@
 
       var controlPeer = null;
       var inputChannel = null;
-      var mouseChannel = null;
       var controlConnecting = false;
       var controlSeq = 0;
       var controlReconnectTimer = null;
@@ -581,15 +578,10 @@
       var consecutiveFailures = 0;
       var offerIceCache = [];
 
-      var pendingQueue = [];
       var heldKeys = new Set();
       var heldButtons = new Set();
       var heldPadButtons = new Set();
 
-      var mousePktCount = 0;
-      var pendingDx = 0;
-      var pendingDy = 0;
-      var mouseView = new DataView(new ArrayBuffer(13));
       var lastClientX = null;
       var lastClientY = null;
       var rawPointerSeen = false;
@@ -628,7 +620,6 @@
         iceConnectionState: 'new',
         iceGatheringState: 'new',
         inputChannelState: 'closed',
-        mouseChannelState: 'closed',
         sentCandidates: 0,
         routeType: 'unknown',
         localCandidateType: null,
@@ -719,129 +710,165 @@
         });
       }
 
-      // ---------- Input Buffer Sync Dinâmico (fila FIFO com dynamicDelay via WebSocket pong) ----------
-      var dynamicDelay = 50;
+      // ---------- Input DataChannel UDP (125Hz / 8ms polling via Web Worker + DataView 14 bytes) ----------
+      var KEY_BIT_INDEX = {
+        KeyW: 0,
+        ArrowUp: 0,
+        KeyA: 1,
+        ArrowLeft: 1,
+        KeyS: 2,
+        ArrowDown: 2,
+        KeyD: 3,
+        ArrowRight: 3,
+        ShiftLeft: 4,
+        ShiftRight: 4,
+        Space: 5,
+        ControlLeft: 6,
+        ControlRight: 6,
+        KeyE: 7
+      };
+      var MOUSE_BUTTON_BIT_INDEX = { left: 0, right: 1, middle: 2 };
+      var PAD_TO_KEY_BIT = {
+        DpadUp: 0,
+        DpadLeft: 1,
+        DpadDown: 2,
+        DpadRight: 3,
+        L3: 4,
+        Cross: 5,
+        Circle: 6,
+        Square: 7
+      };
+      var PAD_TO_MOUSE_BIT = { R2: 0, L2: 1 };
 
-      function createInputBufferSync(onDispatch, getDelayMs, tickMs) {
-        var intervalMs = typeof tickMs === 'number' && tickMs >= 1 ? tickMs : 5;
-        var queue = [];
-        var headIdx = 0;
-        var timerId = null;
+      var currentState = {
+        seq: 0,
+        ack: 0,
+        keys: 0,
+        mouseX: 0,
+        mouseY: 0,
+        mouseButtons: 0,
+        gamepad: { leftX: 0, leftY: 0, rightX: 0, rightY: 0, buttons: 0 }
+      };
+      var lastAckReceived = 0;
+      var inputWorker = null;
+      var inputFallbackTimer = null;
 
-        function resolveDelay() {
-          var d = typeof getDelayMs === 'function' ? getDelayMs() : getDelayMs;
-          return typeof d === 'number' && Number.isFinite(d) && d > 0 ? d : 0;
-        }
-
-        function processQueue() {
-          var now = performance.now();
-          var currentDelay = resolveDelay();
-          while (headIdx < queue.length) {
-            var entry = queue[headIdx];
-            if (now - entry.ts < currentDelay) break;
-            headIdx += 1;
-            try {
-              onDispatch(entry.item);
-            } catch (e) {}
-          }
-          if (headIdx >= queue.length) {
-            queue.length = 0;
-            headIdx = 0;
-            if (timerId !== null) {
-              clearInterval(timerId);
-              timerId = null;
-            }
-          } else if (headIdx >= 128 && headIdx * 2 >= queue.length) {
-            queue = queue.slice(headIdx);
-            headIdx = 0;
-          }
-        }
-
-        return {
-          enqueue: function (item) {
-            if (resolveDelay() <= 0) {
-              onDispatch(item);
-              return;
-            }
-            queue.push({ item: item, ts: performance.now() });
-            if (timerId === null) {
-              timerId = setInterval(processQueue, intervalMs);
-            }
-          },
-          clear: function () {
-            queue.length = 0;
-            headIdx = 0;
-            if (timerId !== null) {
-              clearInterval(timerId);
-              timerId = null;
-            }
-          }
-        };
+      function recomputeMasks() {
+        var kMask = 0;
+        heldKeys.forEach(function (code) {
+          var bit = KEY_BIT_INDEX[code];
+          if (bit !== undefined) kMask |= 1 << bit;
+        });
+        var mMask = 0;
+        heldButtons.forEach(function (btn) {
+          var bit = MOUSE_BUTTON_BIT_INDEX[btn];
+          if (bit !== undefined) mMask |= 1 << bit;
+        });
+        heldPadButtons.forEach(function (padBtn) {
+          var kBit = PAD_TO_KEY_BIT[padBtn];
+          if (kBit !== undefined) kMask |= 1 << kBit;
+          var mBit = PAD_TO_MOUSE_BIT[padBtn];
+          if (mBit !== undefined) mMask |= 1 << mBit;
+        });
+        currentState.keys = kMask & 0xff;
+        currentState.mouseButtons = mMask & 0xff;
       }
 
-      function sendMouseDeltaDirect(dx, dy) {
-        if (!started) return;
-        var ix = Math.max(-32768, Math.min(32767, Math.trunc(dx))) | 0;
-        var iy = Math.max(-32768, Math.min(32767, Math.trunc(dy))) | 0;
-        if (ix === 0 && iy === 0) return;
-        var ch = mouseChannel;
-        if (!ch || ch.readyState !== 'open') return;
-        if (ch.bufferedAmount > 32768) return;
+      function syncWorkerMasks() {
+        recomputeMasks();
+        if (inputWorker) {
+          inputWorker.postMessage({ type: 'keys', keys: currentState.keys });
+          inputWorker.postMessage({ type: 'mouse_buttons', mouseButtons: currentState.mouseButtons });
+        }
+      }
 
-        mousePktCount = (mousePktCount + 1) & 0xffff;
-        var withTs = mousePktCount % 8 === 0;
-        mouseView.setUint8(0, withTs ? MOUSE_PKT_DELTA_TS : MOUSE_PKT_DELTA);
-        mouseView.setInt16(1, ix, true);
-        mouseView.setInt16(3, iy, true);
-        if (withTs) mouseView.setFloat64(5, performance.now(), true);
-
+      function sendBinaryPacket(buffer, seq) {
+        if (!started || !inputChannel || inputChannel.readyState !== 'open') return;
+        if (inputChannel.bufferedAmount > 32768) return;
+        if (typeof seq === 'number') currentState.seq = seq & 0xffff;
         try {
-          ch.send(mouseView.buffer.slice(0, withTs ? 13 : 5));
+          inputChannel.send(buffer);
         } catch (e) {}
       }
 
-      function sendRawInput(obj) {
-        if (!started) return;
-        obj.clientTs = performance.now();
-        var payload = JSON.stringify(obj);
-        if (inputChannel && inputChannel.readyState === 'open') {
-          try {
-            inputChannel.send(payload);
-          } catch (e) {}
-        } else if (
-          controlPeer &&
-          (controlConnecting || (inputChannel && inputChannel.readyState === 'connecting')) &&
-          pendingQueue.length < 512
-        ) {
-          pendingQueue.push(payload);
+      function emitFallbackBinaryPacket() {
+        var rx = currentState.gamepad.rightX;
+        var ry = currentState.gamepad.rightY;
+        if (Math.abs(rx) > 0.05 || Math.abs(ry) > 0.05) {
+          currentState.mouseX += rx * 14;
+          currentState.mouseY += ry * 14;
         }
+        var rawDx = Math.trunc(currentState.mouseX);
+        var rawDy = Math.trunc(currentState.mouseY);
+        if (rawDx !== 0) currentState.mouseX -= rawDx;
+        if (rawDy !== 0) currentState.mouseY -= rawDy;
+        var dx = Math.max(-32768, Math.min(32767, rawDx)) | 0;
+        var dy = Math.max(-32768, Math.min(32767, rawDy)) | 0;
+        currentState.seq = (currentState.seq + 1) & 0xffff;
+
+        var buffer = new ArrayBuffer(14);
+        var view = new DataView(buffer);
+        view.setUint16(0, currentState.seq, true);
+        view.setUint16(2, currentState.ack & 0xffff, true);
+        view.setUint8(4, currentState.keys & 0xff);
+        view.setInt16(5, dx, true);
+        view.setInt16(7, dy, true);
+        view.setUint8(9, currentState.mouseButtons & 0xff);
+        view.setInt8(10, Math.max(-127, Math.min(127, Math.round(currentState.gamepad.leftX * 127))));
+        view.setInt8(11, 0);
+        view.setInt8(12, Math.max(-127, Math.min(127, Math.round(currentState.gamepad.leftY * 127))));
+        view.setInt8(13, 0);
+        sendBinaryPacket(buffer, currentState.seq);
       }
 
-      var inputBufferSync = createInputBufferSync(
-        function (ev) {
-          if (ev.kind === 'mouse') {
-            sendMouseDeltaDirect(ev.dx, ev.dy);
-          } else if (ev.kind === 'raw') {
-            sendRawInput(ev.message);
+      function startInputPolling() {
+        stopInputPolling();
+        if (typeof Worker !== 'undefined') {
+          try {
+            inputWorker = new Worker('/input-worker.js');
+            inputWorker.onmessage = function (ev) {
+              var msg = ev.data;
+              if (msg && msg.type === 'packet' && msg.buffer instanceof ArrayBuffer) {
+                sendBinaryPacket(msg.buffer, msg.seq);
+              }
+            };
+            inputWorker.onerror = function () {
+              stopInputPolling();
+              inputFallbackTimer = setInterval(emitFallbackBinaryPacket, 8);
+            };
+            inputWorker.postMessage({ type: 'ack', ack: currentState.ack });
+            inputWorker.postMessage({ type: 'keys', keys: currentState.keys });
+            inputWorker.postMessage({ type: 'mouse_buttons', mouseButtons: currentState.mouseButtons });
+            inputWorker.postMessage({ type: 'start' });
+            return;
+          } catch (e) {
+            inputWorker = null;
           }
-        },
-        function () {
-          return dynamicDelay;
-        },
-        5
-      );
+        }
+        inputFallbackTimer = setInterval(emitFallbackBinaryPacket, 8);
+      }
+
+      function stopInputPolling() {
+        if (inputWorker) {
+          try {
+            inputWorker.postMessage({ type: 'stop' });
+            inputWorker.terminate();
+          } catch (e) {}
+          inputWorker = null;
+        }
+        if (inputFallbackTimer) {
+          clearInterval(inputFallbackTimer);
+          inputFallbackTimer = null;
+        }
+      }
 
       function queueMouseDelta(dx, dy) {
         if (!started) return;
         if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
-        pendingDx += dx;
-        pendingDy += dy;
-        var ix = Math.trunc(pendingDx);
-        var iy = Math.trunc(pendingDy);
-        if (ix !== 0 || iy !== 0) {
-          pendingDx -= ix;
-          pendingDy -= iy;
-          inputBufferSync.enqueue({ kind: 'mouse', dx: ix, dy: iy });
+        currentState.mouseX += dx;
+        currentState.mouseY += dy;
+        if (inputWorker) {
+          inputWorker.postMessage({ type: 'mouse_delta', dx: dx, dy: dy });
         }
       }
 
@@ -850,11 +877,10 @@
         if (pressed) {
           if (heldKeys.has(code)) return;
           heldKeys.add(code);
-          inputBufferSync.enqueue({ kind: 'raw', message: { type: 'keydown', code: code } });
         } else {
           if (!heldKeys.delete(code)) return;
-          inputBufferSync.enqueue({ kind: 'raw', message: { type: 'keyup', code: code } });
         }
+        syncWorkerMasks();
       }
 
       function setMouseBtnHeld(button, pressed) {
@@ -862,11 +888,10 @@
         if (pressed) {
           if (heldButtons.has(button)) return;
           heldButtons.add(button);
-          inputBufferSync.enqueue({ kind: 'raw', message: { type: 'mousedown', button: button } });
         } else {
           if (!heldButtons.delete(button)) return;
-          inputBufferSync.enqueue({ kind: 'raw', message: { type: 'mouseup', button: button } });
         }
+        syncWorkerMasks();
       }
 
       function setPadButton(name, pressed) {
@@ -874,56 +899,49 @@
         if (pressed) {
           if (heldPadButtons.has(name)) return;
           heldPadButtons.add(name);
-          inputBufferSync.enqueue({
-            kind: 'raw',
-            message: { type: 'gamepad_button', button: name, pressed: true }
-          });
         } else {
           if (!heldPadButtons.delete(name)) return;
-          inputBufferSync.enqueue({
-            kind: 'raw',
-            message: { type: 'gamepad_button', button: name, pressed: false }
-          });
         }
+        syncWorkerMasks();
       }
 
       function sendStick(stick, x, y) {
         if (!started) return;
-        inputBufferSync.enqueue({
-          kind: 'raw',
-          message: { type: 'gamepad_stick', stick: stick, x: x, y: y }
-        });
+        var cx = Number.isFinite(x) ? Math.max(-1, Math.min(1, x)) : 0;
+        var cy = Number.isFinite(y) ? Math.max(-1, Math.min(1, y)) : 0;
+        if (stick === 'right') {
+          currentState.gamepad.rightX = cx;
+          currentState.gamepad.rightY = cy;
+        } else {
+          currentState.gamepad.leftX = cx;
+          currentState.gamepad.leftY = cy;
+        }
+        if (inputWorker) {
+          inputWorker.postMessage({ type: 'stick', stick: stick, x: cx, y: cy });
+        }
       }
 
       function releaseAll() {
-        inputBufferSync.clear();
-        pendingDx = 0;
-        pendingDy = 0;
-        if (inputChannel && inputChannel.readyState === 'open') {
-          heldKeys.forEach(function (code) {
-            try {
-              inputChannel.send(JSON.stringify({ type: 'keyup', code: code }));
-            } catch (e) {}
-          });
-          heldButtons.forEach(function (button) {
-            try {
-              inputChannel.send(JSON.stringify({ type: 'mouseup', button: button }));
-            } catch (e) {}
-          });
-          heldPadButtons.forEach(function (btn) {
-            try {
-              inputChannel.send(
-                JSON.stringify({ type: 'gamepad_button', button: btn, pressed: false })
-              );
-            } catch (e) {}
-          });
-        }
         heldKeys.clear();
         heldButtons.clear();
         heldPadButtons.clear();
+        currentState.keys = 0;
+        currentState.mouseX = 0;
+        currentState.mouseY = 0;
+        currentState.mouseButtons = 0;
+        currentState.gamepad.leftX = 0;
+        currentState.gamepad.leftY = 0;
+        currentState.gamepad.rightX = 0;
+        currentState.gamepad.rightY = 0;
+        currentState.gamepad.buttons = 0;
+        if (inputWorker) {
+          inputWorker.postMessage({ type: 'release_all' });
+        } else if (inputFallbackTimer) {
+          emitFallbackBinaryPacket();
+        }
       }
 
-      // ---------- WebSocket Ping (same /ws URL as React) ----------
+      // ---------- WebSocket Telemetry Ping (não utilizado para inputs do jogo) ----------
       function connectWs() {
         if (wsReconnectTimer) {
           clearTimeout(wsReconnectTimer);
@@ -949,9 +967,7 @@
           try {
             var msg = JSON.parse(ev.data);
             if (msg.type === 'pong' && typeof msg.ts === 'number') {
-              var rtt = Math.max(0, performance.now() - msg.ts);
-              telemetry.wsRttMs = rtt;
-              dynamicDelay = (dynamicDelay * 0.9) + ((rtt + 20) * 0.1);
+              telemetry.wsRttMs = Math.max(0, performance.now() - msg.ts);
             }
           } catch (e) {}
         };
@@ -965,12 +981,39 @@
         };
       }
 
-      // ---------- WebRTC Control Peer (input + mouse DataChannels) ----------
+      // ---------- WebRTC Control Peer (DataChannel UDP exclusivo) ----------
+      function recordAck(ackSeq) {
+        lastAckReceived = ackSeq & 0xffff;
+        currentState.ack = lastAckReceived;
+        if (inputWorker) {
+          inputWorker.postMessage({ type: 'ack', ack: lastAckReceived });
+        }
+      }
+
       function handleChannelMessage(ev) {
-        if (!telemetryEnabled) return;
+        var rawData = ev.data;
+        if (rawData instanceof ArrayBuffer || ArrayBuffer.isView(rawData)) {
+          var view =
+            rawData instanceof ArrayBuffer
+              ? new DataView(rawData)
+              : new DataView(rawData.buffer, rawData.byteOffset, rawData.byteLength);
+          if (view.byteLength >= 2) {
+            if (view.getUint8(0) !== 0x7b) {
+              var ackVal = view.byteLength >= 4 ? view.getUint16(2, true) : view.getUint16(0, true);
+              recordAck(ackVal);
+              return;
+            }
+          }
+        }
         try {
-          var raw = decodeChannelData(ev.data);
+          var raw = decodeChannelData(rawData);
           var msg = JSON.parse(raw);
+          if (typeof msg.ack === 'number') {
+            recordAck(msg.ack);
+          } else if (msg.type === 'ack' && typeof msg.seq === 'number') {
+            recordAck(msg.seq);
+          }
+          if (!telemetryEnabled) return;
           var refTs =
             typeof msg.clientTs === 'number'
               ? msg.clientTs
@@ -981,7 +1024,7 @@
           var rtt = Math.max(0, performance.now() - refTs);
           if (msg.type === 'pong') {
             telemetry.pongRttMs = rtt;
-          } else if (msg.type === 'input_ack') {
+          } else if (msg.type === 'input_ack' || msg.type === 'ack') {
             telemetry.inputRttMs = rtt;
           }
         } catch (e) {}
@@ -1067,19 +1110,7 @@
           connectingWatchdogTimer = null;
         }
         controlConnecting = false;
-        inputBufferSync.clear();
-        pendingQueue.length = 0;
-
-        if (mouseChannel) {
-          mouseChannel.onopen = null;
-          mouseChannel.onclose = null;
-          mouseChannel.onerror = null;
-          mouseChannel.removeEventListener('message', handleChannelMessage);
-          try {
-            mouseChannel.close();
-          } catch (e) {}
-          mouseChannel = null;
-        }
+        stopInputPolling();
         if (inputChannel) {
           inputChannel.onopen = null;
           inputChannel.onclose = null;
@@ -1104,7 +1135,6 @@
         diag.connectionState = 'closed';
         diag.iceConnectionState = 'closed';
         diag.inputChannelState = 'closed';
-        diag.mouseChannelState = 'closed';
         diag.routeType = 'unknown';
         diag.selectedPairSummary = null;
       }
@@ -1216,18 +1246,14 @@
           dispatchCandidate(ev.candidate);
         };
 
-        var dc = pc.createDataChannel('input', { ordered: true });
-        var mdc = pc.createDataChannel('mouse', { ordered: false, maxRetransmits: 0 });
-        mdc.binaryType = 'arraybuffer';
-        mousePktCount = 0;
+        var dc = pc.createDataChannel('input', { ordered: false, maxRetransmits: 0 });
+        dc.binaryType = 'arraybuffer';
         inputChannel = dc;
-        mouseChannel = mdc;
 
         diag.connectionState = pc.connectionState;
         diag.iceConnectionState = pc.iceConnectionState;
         diag.iceGatheringState = pc.iceGatheringState;
         diag.inputChannelState = dc.readyState;
-        diag.mouseChannelState = mdc.readyState;
         diag.sentCandidates = 0;
         diag.routeType = 'unknown';
         diag.localCandidateType = null;
@@ -1260,7 +1286,6 @@
           diag.connectionState = pc.connectionState;
           diag.iceConnectionState = pc.iceConnectionState;
           diag.inputChannelState = dc.readyState;
-          diag.mouseChannelState = mdc.readyState;
           diag.lastError = errText;
 
           if (controlReconnectTimer) clearTimeout(controlReconnectTimer);
@@ -1338,45 +1363,35 @@
 
         pc.ondatachannel = function (ev) {
           if (!isCurrent()) return;
+          ev.channel.binaryType = 'arraybuffer';
           ev.channel.addEventListener('message', handleChannelMessage);
           if (ev.channel.label === 'input') {
             inputChannel = ev.channel;
             diag.inputChannelState = ev.channel.readyState;
-          } else if (ev.channel.label === 'mouse') {
-            mouseChannel = ev.channel;
-            diag.mouseChannelState = ev.channel.readyState;
           }
         };
 
         dc.addEventListener('message', handleChannelMessage);
-        mdc.addEventListener('message', handleChannelMessage);
 
         dc.onopen = function () {
           if (!isCurrent() || inputChannel !== dc) return;
           clearTimers();
           consecutiveFailures = 0;
           controlConnecting = false;
-          while (pendingQueue.length) {
-            var next = pendingQueue.shift();
-            if (next) {
-              try {
-                dc.send(next);
-              } catch (e) {}
-            }
-          }
+          startInputPolling();
           diag.connectionState = pc.connectionState;
           diag.iceConnectionState = pc.iceConnectionState;
           diag.inputChannelState = dc.readyState;
-          diag.mouseChannelState = mdc.readyState;
           diag.lastError = null;
           inspectCandidatePair(pc);
         };
 
         dc.onclose = function () {
           if (!isCurrent() || inputChannel !== dc) return;
+          stopInputPolling();
           diag.inputChannelState = dc.readyState;
           if (pc.iceConnectionState === 'failed' || pc.connectionState === 'failed') {
-            scheduleReconnect('Canal input fechado após falha ICE', 3000);
+            scheduleReconnect('Canal UDP input fechado após falha ICE', 3000);
           } else {
             startDisconnectGrace();
           }
@@ -1385,24 +1400,7 @@
         dc.onerror = function () {
           if (!isCurrent() || inputChannel !== dc) return;
           diag.inputChannelState = dc.readyState;
-          diag.lastError = 'Erro no DataChannel input';
-        };
-
-        mdc.onopen = function () {
-          if (!isCurrent() || mouseChannel !== mdc) return;
-          diag.mouseChannelState = mdc.readyState;
-          inspectCandidatePair(pc);
-        };
-
-        mdc.onclose = function () {
-          if (!isCurrent() || mouseChannel !== mdc) return;
-          diag.mouseChannelState = mdc.readyState;
-        };
-
-        mdc.onerror = function () {
-          if (!isCurrent() || mouseChannel !== mdc) return;
-          diag.mouseChannelState = mdc.readyState;
-          diag.lastError = 'Erro no DataChannel mouse';
+          diag.lastError = 'Erro no DataChannel UDP input';
         };
 
         try {
@@ -1745,8 +1743,7 @@
           diag.connectionState === 'failed' ||
           diag.iceConnectionState === 'failed' ||
           diag.iceConnectionState === 'disconnected';
-        var chansOpen =
-          diag.inputChannelState === 'open' && diag.mouseChannelState === 'open';
+        var chansOpen = diag.inputChannelState === 'open';
 
         ctrlDot.style.backgroundColor =
           peerHealthy && chansOpen
@@ -1823,7 +1820,7 @@
             ? 'var(--accent-red)'
             : 'var(--accent-gold)';
 
-        mChannels.textContent = diag.inputChannelState + ' / ' + diag.mouseChannelState;
+        mChannels.textContent = 'UDP ' + diag.inputChannelState;
         mChannels.style.color = chansOpen
           ? 'var(--accent-green)'
           : diag.lastError

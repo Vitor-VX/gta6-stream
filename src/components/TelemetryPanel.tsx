@@ -43,8 +43,7 @@ export const TelemetryPanel = memo(function TelemetryPanel({
         d.connectionState === 'failed' ||
         d.iceConnectionState === 'failed' ||
         d.iceConnectionState === 'disconnected';
-      const controlChannelsOpen =
-        d.inputChannelState === 'open' && d.mouseChannelState === 'open';
+      const controlChannelsOpen = d.inputChannelState === 'open';
 
       if (captureRef.current) {
         captureRef.current.textContent = `${t.captureMs.toFixed(2)} ms (pico ${t.maxCaptureMs}ms)`;
@@ -80,7 +79,7 @@ export const TelemetryPanel = memo(function TelemetryPanel({
             : 'var(--accent-gold)';
       }
       if (channelsRef.current) {
-        channelsRef.current.textContent = `${d.inputChannelState} / ${d.mouseChannelState}`;
+        channelsRef.current.textContent = `UDP ${d.inputChannelState}`;
         channelsRef.current.style.color = controlChannelsOpen
           ? 'var(--accent-green)'
           : d.lastError
@@ -169,9 +168,9 @@ export const TelemetryPanel = memo(function TelemetryPanel({
         </span>
       </div>
       <div className={styles.hudMetric}>
-        <span className={styles.hudLabel}>Canais input / mouse</span>
+        <span className={styles.hudLabel}>Canal Input (UDP)</span>
         <span ref={channelsRef} className={styles.hudVal}>
-          closed / closed
+          UDP closed
         </span>
       </div>
       <div className={styles.hudMetric}>
@@ -300,7 +299,7 @@ export const ControlDiagBadge = memo(function ControlDiagBadge({
         d.connectionState === 'failed' ||
         d.iceConnectionState === 'failed' ||
         d.iceConnectionState === 'disconnected';
-      const channelsOpen = d.inputChannelState === 'open' && d.mouseChannelState === 'open';
+      const channelsOpen = d.inputChannelState === 'open';
 
       if (dotRef.current) {
         dotRef.current.style.backgroundColor =
