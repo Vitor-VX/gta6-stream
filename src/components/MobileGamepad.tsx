@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef } from 'react';
 import styles from './MobileGamepad.module.css';
 
-const STICK_DEADZONE = 0.06;
+const STICK_DEADZONE = 0.08;
 
 function shapeStickAxis(val: number): number {
   if (Math.abs(val) < STICK_DEADZONE) return 0;
@@ -66,34 +66,34 @@ function buildPadLayout(
   const compact = dockBelow || h < 440 || w < 680;
   const buttons: PadButtonSpec[] = [];
 
-  const padX = dockBelow ? 12 : 14;
+  const padX = dockBelow ? 12 : 16;
   const topY = dockBelow ? 10 : 12;
 
-  const trigW = clamp(w * 0.095, 40, 56);
-  const trigH = clamp(h * 0.06, 28, 36);
-  const bumpW = clamp(w * 0.09, 38, 52);
-  const bumpH = clamp(h * 0.05, 24, 32);
+  const trigW = dockBelow ? clamp(w * 0.145, 56, 76) : clamp(w * 0.13, 56, 82);
+  const trigH = dockBelow ? 38 : clamp(h * 0.088, 34, 48);
+  const bumpW = dockBelow ? clamp(w * 0.135, 52, 70) : clamp(w * 0.12, 52, 74);
+  const bumpH = dockBelow ? 34 : clamp(h * 0.078, 30, 42);
 
-  buttons.push({ name: 'L2', kind: 'rect', x: padX, y: topY, w: trigW, h: trigH, radius: 7, label: 'L2' });
+  buttons.push({ name: 'L2', kind: 'rect', x: padX, y: topY, w: trigW, h: trigH, radius: 8, label: 'L2' });
   buttons.push({
     name: 'L1',
     kind: 'rect',
-    x: padX + trigW + 6,
+    x: padX + trigW + 8,
     y: topY,
     w: bumpW,
     h: bumpH,
-    radius: 6,
+    radius: 7,
     label: 'L1',
   });
 
   buttons.push({
     name: 'R1',
     kind: 'rect',
-    x: w - padX - trigW - 6 - bumpW,
+    x: w - padX - trigW - 8 - bumpW,
     y: topY,
     w: bumpW,
     h: bumpH,
-    radius: 6,
+    radius: 7,
     label: 'R1',
   });
   buttons.push({
@@ -103,35 +103,37 @@ function buildPadLayout(
     y: topY,
     w: trigW,
     h: trigH,
-    radius: 7,
+    radius: 8,
     label: 'R2',
   });
 
-  if (!compact) {
-    buttons.push({
-      name: 'Share',
-      kind: 'rect',
-      x: w / 2 - 58,
-      y: topY + 2,
-      w: 28,
-      h: 22,
-      radius: 5,
-      textColor: '#b4b4c0',
-    });
-    buttons.push({
-      name: 'Options',
-      kind: 'rect',
-      x: w / 2 + 30,
-      y: topY + 2,
-      w: 28,
-      h: 22,
-      radius: 5,
-      textColor: '#b4b4c0',
-    });
-  }
+  // Always expose Share & Options on mobile too so all DualSense commands are present
+  const sysW = compact ? 30 : 34;
+  const sysH = compact ? 24 : 26;
+  const sysGap = compact ? 14 : 52;
+  buttons.push({
+    name: 'Share',
+    kind: 'rect',
+    x: w / 2 - sysGap / 2 - sysW,
+    y: topY + 2,
+    w: sysW,
+    h: sysH,
+    radius: 6,
+    textColor: '#d4d4dc',
+  });
+  buttons.push({
+    name: 'Options',
+    kind: 'rect',
+    x: w / 2 + sysGap / 2,
+    y: topY + 2,
+    w: sysW,
+    h: sysH,
+    radius: 6,
+    textColor: '#d4d4dc',
+  });
 
-  const leftStickR = dockBelow ? 39 : clamp(w * 0.075, 34, 50);
-  const rightStickR = dockBelow ? 39 : clamp(w * 0.078, 34, 52);
+  const leftStickR = dockBelow ? 44 : clamp(w * 0.095, 44, 66);
+  const rightStickR = dockBelow ? 44 : clamp(w * 0.095, 44, 66);
   const leftStick: StickSpec = {
     cx: (dockBelow ? 20 : 16) + leftStickR,
     cy: h - 12 - leftStickR,
@@ -139,13 +141,13 @@ function buildPadLayout(
     stroke: 'rgba(255, 255, 255, 0.28)',
   };
 
-  const faceSize = dockBelow ? 84 : clamp(w * 0.16, 76, 112);
-  const faceX = w - (dockBelow ? 12 : 12) - faceSize;
-  const faceY = dockBelow ? 52 : h - 12 - faceSize;
-  const faceBtnR = faceSize * 0.17;
+  const faceSize = dockBelow ? 98 : clamp(w * 0.21, 96, 138);
+  const faceX = w - 14 - faceSize;
+  const faceY = dockBelow ? 56 : h - 14 - faceSize;
+  const faceBtnR = faceSize * 0.19;
   const faceCenterX = faceX + faceSize / 2;
   const faceCenterY = faceY + faceSize / 2;
-  const faceOffset = faceSize * 0.33;
+  const faceOffset = faceSize * 0.34;
 
   buttons.push({
     name: 'Triangle',
@@ -153,7 +155,7 @@ function buildPadLayout(
     cx: faceCenterX,
     cy: faceCenterY - faceOffset,
     r: faceBtnR,
-    stroke: 'rgba(0, 245, 122, 0.72)',
+    stroke: 'rgba(0, 245, 122, 0.58)',
     textColor: '#00f57a',
   });
   buttons.push({
@@ -162,7 +164,7 @@ function buildPadLayout(
     cx: faceCenterX + faceOffset,
     cy: faceCenterY,
     r: faceBtnR,
-    stroke: 'rgba(255, 30, 77, 0.72)',
+    stroke: 'rgba(255, 30, 77, 0.58)',
     textColor: '#ff1e4d',
   });
   buttons.push({
@@ -171,7 +173,7 @@ function buildPadLayout(
     cx: faceCenterX,
     cy: faceCenterY + faceOffset,
     r: faceBtnR,
-    stroke: 'rgba(0, 210, 255, 0.72)',
+    stroke: 'rgba(0, 210, 255, 0.58)',
     textColor: '#00d2ff',
   });
   buttons.push({
@@ -180,39 +182,41 @@ function buildPadLayout(
     cx: faceCenterX - faceOffset,
     cy: faceCenterY,
     r: faceBtnR,
-    stroke: 'rgba(255, 199, 0, 0.72)',
+    stroke: 'rgba(255, 199, 0, 0.58)',
     textColor: '#ffc700',
   });
 
   const rightStick: StickSpec = dockBelow
     ? {
         cx: w - 20 - rightStickR,
-        cy: h - 12 - rightStickR,
+        cy: h - 10 - rightStickR,
         r: rightStickR,
-        stroke: 'rgba(255, 77, 0, 0.56)',
+        stroke: 'rgba(255, 77, 0, 0.48)',
       }
     : {
         cx: faceX - 18 - rightStickR,
-        cy: h - 12 - rightStickR,
+        cy: h - 14 - rightStickR,
         r: rightStickR,
-        stroke: 'rgba(255, 77, 0, 0.56)',
+        stroke: 'rgba(255, 77, 0, 0.48)',
       };
 
-  const l3R = dockBelow ? 19 : clamp(w * 0.032, 15, 20);
+  const l3R = dockBelow ? 23 : clamp(w * 0.042, 20, 26);
   buttons.push({
     name: 'L3',
     kind: 'circle',
-    cx: dockBelow ? w / 2 : leftStick.cx + leftStick.r + l3R + 12,
-    cy: dockBelow ? h - 22 - l3R : leftStick.cy + 4,
+    cx: dockBelow ? w / 2 : leftStick.cx + leftStick.r + l3R + 14,
+    cy: dockBelow ? h - 18 - l3R : leftStick.cy + 4,
     r: l3R,
     label: 'L3',
-    stroke: 'rgba(255, 199, 0, 0.62)',
+    stroke: 'rgba(255, 199, 0, 0.54)',
     textColor: '#ffc700',
   });
 
-  const dpadSize = dockBelow ? 78 : clamp(w * 0.13, 64, 92);
+  const dpadSize = dockBelow ? 96 : clamp(w * 0.165, 82, 114);
   const dpadX = padX;
-  const dpadY = dockBelow ? 52 : leftStick.cy - leftStick.r - 14 - dpadSize;
+  const dpadY = dockBelow
+    ? 56
+    : Math.max(topY + trigH + 8, leftStick.cy - leftStick.r - 14 - dpadSize);
   const dpadCell = dpadSize * 0.34;
   const dpadMid = dpadSize * 0.33;
 
@@ -223,7 +227,7 @@ function buildPadLayout(
     y: dpadY,
     w: dpadCell,
     h: dpadCell,
-    radius: 6,
+    radius: 7,
   });
   buttons.push({
     name: 'DpadDown',
@@ -232,7 +236,7 @@ function buildPadLayout(
     y: dpadY + dpadSize - dpadCell,
     w: dpadCell,
     h: dpadCell,
-    radius: 6,
+    radius: 7,
   });
   buttons.push({
     name: 'DpadLeft',
@@ -241,7 +245,7 @@ function buildPadLayout(
     y: dpadY + dpadMid,
     w: dpadCell,
     h: dpadCell,
-    radius: 6,
+    radius: 7,
   });
   buttons.push({
     name: 'DpadRight',
@@ -250,7 +254,7 @@ function buildPadLayout(
     y: dpadY + dpadMid,
     w: dpadCell,
     h: dpadCell,
-    radius: 6,
+    radius: 7,
   });
 
   return {
@@ -370,11 +374,12 @@ function drawStick(
   ctx: CanvasRenderingContext2D,
   spec: StickSpec,
   nx: number,
-  ny: number
+  ny: number,
+  isOverlay: boolean
 ) {
   ctx.beginPath();
   ctx.arc(spec.cx, spec.cy, spec.r, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(14, 14, 18, 0.78)';
+  ctx.fillStyle = isOverlay ? 'rgba(14, 14, 20, 0.28)' : 'rgba(14, 14, 18, 0.72)';
   ctx.fill();
   ctx.lineWidth = 1.5;
   ctx.strokeStyle = spec.stroke;
@@ -385,7 +390,7 @@ function drawStick(
   ctx.beginPath();
   ctx.arc(spec.cx, spec.cy, spec.r * 0.72, 0, Math.PI * 2);
   ctx.lineWidth = 1;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+  ctx.strokeStyle = isOverlay ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255, 255, 255, 0.18)';
   ctx.stroke();
   ctx.restore();
 
@@ -396,10 +401,10 @@ function drawStick(
 
   ctx.beginPath();
   ctx.arc(kx, ky, kr, 0, Math.PI * 2);
-  ctx.fillStyle = '#23232c';
+  ctx.fillStyle = isOverlay ? 'rgba(35, 35, 44, 0.48)' : '#23232c';
   ctx.fill();
   ctx.lineWidth = 2;
-  ctx.strokeStyle = 'rgba(250, 250, 250, 0.78)';
+  ctx.strokeStyle = isOverlay ? 'rgba(250, 250, 250, 0.54)' : 'rgba(250, 250, 250, 0.78)';
   ctx.stroke();
 }
 
@@ -486,12 +491,14 @@ export const MobileGamepad = memo(function MobileGamepad({
     const leftState = { touchId: null as number | null, mouseActive: false, rawX: 0, rawY: 0, outX: 0, outY: 0 };
     const rightState = { touchId: null as number | null, mouseActive: false, rawX: 0, rawY: 0, outX: 0, outY: 0 };
     let activeMouseBtn: string | null = null;
+    let lastTouchAt = 0;
 
     const draw = () => {
       rafDrawId = 0;
       const rect = canvas.getBoundingClientRect();
       const w = Math.max(1, Math.round(rect.width));
       const h = Math.max(1, Math.round(rect.height));
+      if (w <= 1 || h <= 1) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
       if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
@@ -499,6 +506,7 @@ export const MobileGamepad = memo(function MobileGamepad({
         canvas.height = Math.round(h * dpr);
       }
 
+      const isOverlay = !propsRef.current.dockBelow;
       layout = buildPadLayout(
         w,
         h,
@@ -509,18 +517,6 @@ export const MobileGamepad = memo(function MobileGamepad({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
 
-      if (!layout.compact) {
-        drawRoundedRect(ctx, w / 2 - 26, 13, 52, 20, 5);
-        ctx.fillStyle = 'rgba(15, 15, 19, 0.72)';
-        ctx.fill();
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
-        ctx.stroke();
-
-        ctx.fillStyle = '#ff4d00';
-        ctx.fillRect(w / 2 - 15, 27, 30, 2);
-      }
-
       for (const btn of layout.buttons) {
         const isActive = (activeBtnCounts.get(btn.name) ?? 0) > 0;
         ctx.save();
@@ -530,17 +526,24 @@ export const MobileGamepad = memo(function MobileGamepad({
         } else {
           drawRoundedRect(ctx, btn.x, btn.y, btn.w, btn.h, btn.radius);
         }
-        ctx.fillStyle = isActive ? 'rgba(255, 77, 0, 0.48)' : 'rgba(18, 18, 24, 0.86)';
+        ctx.fillStyle = isActive
+          ? 'rgba(255, 77, 0, 0.44)'
+          : isOverlay
+            ? 'rgba(14, 14, 20, 0.34)'
+            : 'rgba(18, 18, 24, 0.78)';
         ctx.fill();
         ctx.lineWidth = 1.5;
-        ctx.strokeStyle = isActive ? '#ff4d00' : btn.stroke || 'rgba(255, 255, 255, 0.26)';
+        ctx.strokeStyle = isActive
+          ? '#ff4d00'
+          : btn.stroke || (isOverlay ? 'rgba(255, 255, 255, 0.32)' : 'rgba(255, 255, 255, 0.28)');
         ctx.stroke();
+        ctx.globalAlpha = isActive ? 0.96 : isOverlay ? 0.72 : 0.92;
         drawButtonSymbol(ctx, btn);
         ctx.restore();
       }
 
-      drawStick(ctx, layout.leftStick, leftState.rawX, leftState.rawY);
-      drawStick(ctx, layout.rightStick, rightState.rawX, rightState.rawY);
+      drawStick(ctx, layout.leftStick, leftState.rawX, leftState.rawY, isOverlay);
+      drawStick(ctx, layout.rightStick, rightState.rawX, rightState.rawY, isOverlay);
 
       if (layout.isPortraitOverlay) {
         const bannerW = 224;
@@ -621,7 +624,40 @@ export const MobileGamepad = memo(function MobileGamepad({
       return { x: clientX - rect.left, y: clientY - rect.top };
     };
 
+    const resetAllControls = () => {
+      touchToBtn.clear();
+      for (const padName of Array.from(activeBtnCounts.keys())) {
+        activeBtnCounts.delete(padName);
+        propsRef.current.onPadButton(padName, false);
+      }
+      activeMouseBtn = null;
+      resetStick('left');
+      resetStick('right');
+      scheduleDraw();
+    };
+
+    const reconcileActiveTouches = (touchesList: TouchList) => {
+      const liveIds = new Set<number>();
+      for (let i = 0; i < touchesList.length; i += 1) {
+        liveIds.add(touchesList[i].identifier);
+      }
+      for (const [tid, padName] of Array.from(touchToBtn.entries())) {
+        if (!liveIds.has(tid)) {
+          touchToBtn.delete(tid);
+          releaseButton(padName);
+        }
+      }
+      if (leftState.touchId !== null && !liveIds.has(leftState.touchId)) {
+        resetStick('left');
+      }
+      if (rightState.touchId !== null && !liveIds.has(rightState.touchId)) {
+        resetStick('right');
+      }
+    };
+
     const handleTouchStart = (e: TouchEvent) => {
+      e.preventDefault();
+      lastTouchAt = performance.now();
       if (!layout) return;
       for (let i = 0; i < e.changedTouches.length; i += 1) {
         const touch = e.changedTouches[i];
@@ -651,6 +687,8 @@ export const MobileGamepad = memo(function MobileGamepad({
     };
 
     const handleTouchMove = (e: TouchEvent) => {
+      e.preventDefault();
+      lastTouchAt = performance.now();
       if (!layout) return;
       for (let i = 0; i < e.changedTouches.length; i += 1) {
         const touch = e.changedTouches[i];
@@ -670,9 +708,12 @@ export const MobileGamepad = memo(function MobileGamepad({
           scheduleDraw();
         }
       }
+      reconcileActiveTouches(e.touches);
     };
 
     const handleTouchEnd = (e: TouchEvent) => {
+      if (e.target === canvas) e.preventDefault();
+      lastTouchAt = performance.now();
       for (let i = 0; i < e.changedTouches.length; i += 1) {
         const touch = e.changedTouches[i];
         const padName = touchToBtn.get(touch.identifier);
@@ -687,9 +728,11 @@ export const MobileGamepad = memo(function MobileGamepad({
           resetStick('right');
         }
       }
+      reconcileActiveTouches(e.touches);
     };
 
     const handleMouseDown = (e: MouseEvent) => {
+      if (performance.now() - lastTouchAt < 900) return;
       if (e.button !== 0 || !layout) return;
       const pt = toLocalPoint(e.clientX, e.clientY);
       const hit = hitTestControl(layout, pt.x, pt.y);
@@ -716,6 +759,7 @@ export const MobileGamepad = memo(function MobileGamepad({
     };
 
     const handleWindowMouseMove = (e: MouseEvent) => {
+      if (performance.now() - lastTouchAt < 900) return;
       if (!layout) return;
       if (leftState.mouseActive) {
         const pt = toLocalPoint(e.clientX, e.clientY);
@@ -746,39 +790,42 @@ export const MobileGamepad = memo(function MobileGamepad({
     };
 
     const handleBlur = () => {
-      touchToBtn.clear();
-      for (const padName of Array.from(activeBtnCounts.keys())) {
-        activeBtnCounts.delete(padName);
-        propsRef.current.onPadButton(padName, false);
-      }
-      activeMouseBtn = null;
-      resetStick('left');
-      resetStick('right');
-      scheduleDraw();
+      resetAllControls();
     };
 
     const handleVisibilityChange = () => {
-      if (document.hidden) handleBlur();
+      if (document.hidden) resetAllControls();
     };
 
     const handleWheel = () => {};
 
-    const ro = new ResizeObserver(() => scheduleDraw());
+    const ro = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (entry && (entry.contentRect.width <= 1 || entry.contentRect.height <= 1)) {
+        resetAllControls();
+        return;
+      }
+      scheduleDraw();
+    });
     ro.observe(canvas);
     scheduleDraw();
 
-    canvas.addEventListener('touchstart', handleTouchStart, { passive: true });
-    canvas.addEventListener('touchmove', handleTouchMove, { passive: true });
-    canvas.addEventListener('touchend', handleTouchEnd, { passive: true });
-    canvas.addEventListener('touchcancel', handleTouchEnd, { passive: true });
+    canvas.addEventListener('touchstart', handleTouchStart, { passive: false });
+    canvas.addEventListener('touchmove', handleTouchMove, { passive: false });
+    canvas.addEventListener('touchend', handleTouchEnd, { passive: false });
+    canvas.addEventListener('touchcancel', handleTouchEnd, { passive: false });
     canvas.addEventListener('mousedown', handleMouseDown);
     canvas.addEventListener('wheel', handleWheel, { passive: true });
+    window.addEventListener('touchend', handleTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', handleTouchEnd, { passive: true });
     window.addEventListener('mousemove', handleWindowMouseMove, { passive: true });
     window.addEventListener('mouseup', handleWindowMouseUp);
     window.addEventListener('blur', handleBlur);
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    document.addEventListener('fullscreenchange', resetAllControls);
 
     return () => {
+      resetAllControls();
       redrawRef.current = null;
       if (rafDrawId) window.cancelAnimationFrame(rafDrawId);
       ro.disconnect();
@@ -788,10 +835,13 @@ export const MobileGamepad = memo(function MobileGamepad({
       canvas.removeEventListener('touchcancel', handleTouchEnd);
       canvas.removeEventListener('mousedown', handleMouseDown);
       canvas.removeEventListener('wheel', handleWheel);
+      window.removeEventListener('touchend', handleTouchEnd);
+      window.removeEventListener('touchcancel', handleTouchEnd);
       window.removeEventListener('mousemove', handleWindowMouseMove);
       window.removeEventListener('mouseup', handleWindowMouseUp);
       window.removeEventListener('blur', handleBlur);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      document.removeEventListener('fullscreenchange', resetAllControls);
     };
   }, []);
 

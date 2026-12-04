@@ -58,6 +58,35 @@
       background: var(--bg-void);
     }
 
+    .app-shell.is-fullscreen {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      z-index: 9999;
+      background: #000;
+    }
+
+    .app-shell.is-fullscreen .top-bar {
+      display: none !important;
+    }
+
+    .exit-fs-floating {
+      position: absolute;
+      top: calc(46px + env(safe-area-inset-top, 0px));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 8;
+      background: rgba(9, 9, 11, 0.48);
+      color: var(--text-primary);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+    }
+
     .top-bar {
       display: flex;
       align-items: center;
@@ -271,7 +300,7 @@
 
     .gamepad-dock {
       width: 100%;
-      height: 225px;
+      height: 268px;
       flex-shrink: 0;
       background: #0c0c0f;
       border-top: 1px solid var(--border);
@@ -407,7 +436,7 @@
 
         <button type="button" id="audioBtn" class="btn">Áudio: ON</button>
         <button type="button" id="telemetryBtn" class="btn active-toggle">Telemetria: ON</button>
-        <button type="button" id="fullscreenBtn" class="btn hide-xs">Tela cheia</button>
+        <button type="button" id="fullscreenBtn" class="btn">Tela cheia</button>
         <button type="button" id="reconnectBtn" class="btn">Reconectar</button>
       </div>
     </header>
@@ -489,6 +518,7 @@
       </div>
 
       <canvas id="padOverlayCanvas" class="gamepad-canvas-overlay hidden"></canvas>
+      <button type="button" id="exitFsFloatingBtn" class="exit-fs-floating hidden">Sair cheia</button>
     </main>
 
     <div id="padDockWrap" class="gamepad-dock hidden">
@@ -507,7 +537,7 @@
         { urls: 'stun:stun.l.google.com:19302' },
         { urls: 'stun:stun1.l.google.com:19302' }
       ];
-      var STICK_DEADZONE = 0.06;
+      var STICK_DEADZONE = 0.08;
 
       // DOM refs
       var chooserScreen = document.getElementById('chooserScreen');
@@ -528,6 +558,7 @@
       var audioBtn = document.getElementById('audioBtn');
       var telemetryBtn = document.getElementById('telemetryBtn');
       var fullscreenBtn = document.getElementById('fullscreenBtn');
+      var exitFsFloatingBtn = document.getElementById('exitFsFloatingBtn');
       var reconnectBtn = document.getElementById('reconnectBtn');
 
       var telemetryWrap = document.getElementById('telemetryWrap');
@@ -558,6 +589,7 @@
       var inputMode = 'kbm';
       var telemetryEnabled = true;
       var muted = false;
+      var pseudoFullscreen = false;
       var whepStatus = 'idle';
 
       var ws = null;
@@ -731,7 +763,7 @@
         Circle: 6,
         Square: 7
       };
-      var PAD_TO_MOUSE_BIT = {};
+      var PAD_TO_MOUSE_BIT = { R2: 0, L2: 1 };
       var KEY_TO_PAD_BIT = {
         KeyF: 0,
         Digit1: 1,
@@ -866,6 +898,8 @@
             inputWorker.postMessage({ type: 'keys', keys: currentState.keys });
             inputWorker.postMessage({ type: 'mouse_buttons', mouseButtons: currentState.mouseButtons });
             inputWorker.postMessage({ type: 'pad_buttons', buttons: currentState.gamepad.buttons });
+            inputWorker.postMessage({ type: 'stick', stick: 'left', x: currentState.gamepad.leftX, y: currentState.gamepad.leftY });
+            inputWorker.postMessage({ type: 'stick', stick: 'right', x: currentState.gamepad.rightX, y: currentState.gamepad.rightY });
             inputWorker.postMessage({ type: 'start' });
             return;
           } catch (e) {
@@ -2067,75 +2101,76 @@
       function buildPadLayout(w, h, dockBelow) {
         var compact = dockBelow || h < 440 || w < 680;
         var buttons = [];
-        var padX = dockBelow ? 12 : 14;
+        var padX = dockBelow ? 12 : 16;
         var topY = dockBelow ? 10 : 12;
 
-        var trigW = clamp(w * 0.095, 40, 56);
-        var trigH = clamp(h * 0.06, 28, 36);
-        var bumpW = clamp(w * 0.09, 38, 52);
-        var bumpH = clamp(h * 0.05, 24, 32);
+        var trigW = dockBelow ? clamp(w * 0.145, 56, 76) : clamp(w * 0.13, 56, 82);
+        var trigH = dockBelow ? 38 : clamp(h * 0.088, 34, 48);
+        var bumpW = dockBelow ? clamp(w * 0.135, 52, 70) : clamp(w * 0.12, 52, 74);
+        var bumpH = dockBelow ? 34 : clamp(h * 0.078, 30, 42);
 
-        buttons.push({ name: 'L2', kind: 'rect', x: padX, y: topY, w: trigW, h: trigH, radius: 7, label: 'L2' });
-        buttons.push({ name: 'L1', kind: 'rect', x: padX + trigW + 6, y: topY, w: bumpW, h: bumpH, radius: 6, label: 'L1' });
-        buttons.push({ name: 'R1', kind: 'rect', x: w - padX - trigW - 6 - bumpW, y: topY, w: bumpW, h: bumpH, radius: 6, label: 'R1' });
-        buttons.push({ name: 'R2', kind: 'rect', x: w - padX - trigW, y: topY, w: trigW, h: trigH, radius: 7, label: 'R2' });
+        buttons.push({ name: 'L2', kind: 'rect', x: padX, y: topY, w: trigW, h: trigH, radius: 8, label: 'L2' });
+        buttons.push({ name: 'L1', kind: 'rect', x: padX + trigW + 8, y: topY, w: bumpW, h: bumpH, radius: 7, label: 'L1' });
+        buttons.push({ name: 'R1', kind: 'rect', x: w - padX - trigW - 8 - bumpW, y: topY, w: bumpW, h: bumpH, radius: 7, label: 'R1' });
+        buttons.push({ name: 'R2', kind: 'rect', x: w - padX - trigW, y: topY, w: trigW, h: trigH, radius: 8, label: 'R2' });
 
-        if (!compact) {
-          buttons.push({ name: 'Share', kind: 'rect', x: w / 2 - 58, y: topY + 2, w: 28, h: 22, radius: 5, textColor: '#b4b4c0' });
-          buttons.push({ name: 'Options', kind: 'rect', x: w / 2 + 30, y: topY + 2, w: 28, h: 22, radius: 5, textColor: '#b4b4c0' });
-        }
+        var sysW = compact ? 30 : 34;
+        var sysH = compact ? 24 : 26;
+        var sysGap = compact ? 14 : 52;
+        buttons.push({ name: 'Share', kind: 'rect', x: w / 2 - sysGap / 2 - sysW, y: topY + 2, w: sysW, h: sysH, radius: 6, textColor: '#d4d4dc' });
+        buttons.push({ name: 'Options', kind: 'rect', x: w / 2 + sysGap / 2, y: topY + 2, w: sysW, h: sysH, radius: 6, textColor: '#d4d4dc' });
 
-        var leftStickR = dockBelow ? 39 : clamp(w * 0.075, 34, 50);
-        var rightStickR = dockBelow ? 39 : clamp(w * 0.078, 34, 52);
+        var leftStickR = dockBelow ? 44 : clamp(w * 0.095, 44, 66);
+        var rightStickR = dockBelow ? 44 : clamp(w * 0.095, 44, 66);
         var leftStick = {
-          cx: (dockBelow ? 20 : 16) + leftStickR,
-          cy: h - 12 - leftStickR,
+          cx: (dockBelow ? 20 : 18) + leftStickR,
+          cy: h - (dockBelow ? 10 : 14) - leftStickR,
           r: leftStickR,
-          stroke: 'rgba(255, 255, 255, 0.28)'
+          stroke: 'rgba(255, 255, 255, 0.3)'
         };
 
-        var faceSize = dockBelow ? 84 : clamp(w * 0.16, 76, 112);
-        var faceX = w - 12 - faceSize;
-        var faceY = dockBelow ? 52 : h - 12 - faceSize;
-        var faceBtnR = faceSize * 0.17;
+        var faceSize = dockBelow ? 98 : clamp(w * 0.21, 96, 138);
+        var faceX = w - 14 - faceSize;
+        var faceY = dockBelow ? 56 : h - 14 - faceSize;
+        var faceBtnR = faceSize * 0.19;
         var faceCenterX = faceX + faceSize / 2;
         var faceCenterY = faceY + faceSize / 2;
-        var faceOffset = faceSize * 0.33;
+        var faceOffset = faceSize * 0.34;
 
-        buttons.push({ name: 'Triangle', kind: 'circle', cx: faceCenterX, cy: faceCenterY - faceOffset, r: faceBtnR, stroke: 'rgba(0, 245, 122, 0.72)', textColor: '#00f57a' });
-        buttons.push({ name: 'Circle', kind: 'circle', cx: faceCenterX + faceOffset, cy: faceCenterY, r: faceBtnR, stroke: 'rgba(255, 30, 77, 0.72)', textColor: '#ff1e4d' });
-        buttons.push({ name: 'Cross', kind: 'circle', cx: faceCenterX, cy: faceCenterY + faceOffset, r: faceBtnR, stroke: 'rgba(0, 210, 255, 0.72)', textColor: '#00d2ff' });
-        buttons.push({ name: 'Square', kind: 'circle', cx: faceCenterX - faceOffset, cy: faceCenterY, r: faceBtnR, stroke: 'rgba(255, 199, 0, 0.72)', textColor: '#ffc700' });
+        buttons.push({ name: 'Triangle', kind: 'circle', cx: faceCenterX, cy: faceCenterY - faceOffset, r: faceBtnR, stroke: 'rgba(0, 245, 122, 0.58)', textColor: '#00f57a' });
+        buttons.push({ name: 'Circle', kind: 'circle', cx: faceCenterX + faceOffset, cy: faceCenterY, r: faceBtnR, stroke: 'rgba(255, 30, 77, 0.58)', textColor: '#ff1e4d' });
+        buttons.push({ name: 'Cross', kind: 'circle', cx: faceCenterX, cy: faceCenterY + faceOffset, r: faceBtnR, stroke: 'rgba(0, 210, 255, 0.58)', textColor: '#00d2ff' });
+        buttons.push({ name: 'Square', kind: 'circle', cx: faceCenterX - faceOffset, cy: faceCenterY, r: faceBtnR, stroke: 'rgba(255, 199, 0, 0.58)', textColor: '#ffc700' });
 
         var rightStick = {
           cx: dockBelow ? w - 20 - rightStickR : faceX - 18 - rightStickR,
-          cy: h - 12 - rightStickR,
+          cy: h - (dockBelow ? 10 : 14) - rightStickR,
           r: rightStickR,
-          stroke: 'rgba(255, 90, 31, 0.6)'
+          stroke: 'rgba(255, 90, 31, 0.48)'
         };
 
-        var l3R = dockBelow ? 19 : clamp(w * 0.032, 15, 20);
+        var l3R = dockBelow ? 23 : clamp(w * 0.042, 20, 26);
         buttons.push({
           name: 'L3',
           kind: 'circle',
-          cx: dockBelow ? w / 2 : leftStick.cx + leftStick.r + l3R + 12,
-          cy: dockBelow ? h - 22 - l3R : leftStick.cy + 4,
+          cx: dockBelow ? w / 2 : leftStick.cx + leftStick.r + l3R + 14,
+          cy: dockBelow ? h - 18 - l3R : leftStick.cy + 4,
           r: l3R,
           label: 'L3',
-          stroke: 'rgba(255, 199, 0, 0.62)',
+          stroke: 'rgba(255, 199, 0, 0.54)',
           textColor: '#ffc700'
         });
 
-        var dpadSize = dockBelow ? 78 : clamp(w * 0.13, 64, 92);
+        var dpadSize = dockBelow ? 96 : clamp(w * 0.165, 82, 114);
         var dpadX = padX;
-        var dpadY = dockBelow ? 52 : leftStick.cy - leftStick.r - 14 - dpadSize;
+        var dpadY = dockBelow ? 56 : Math.max(topY + trigH + 8, leftStick.cy - leftStick.r - 14 - dpadSize);
         var dpadCell = dpadSize * 0.34;
         var dpadMid = dpadSize * 0.33;
 
-        buttons.push({ name: 'DpadUp', kind: 'rect', x: dpadX + dpadMid, y: dpadY, w: dpadCell, h: dpadCell, radius: 6 });
-        buttons.push({ name: 'DpadDown', kind: 'rect', x: dpadX + dpadMid, y: dpadY + dpadSize - dpadCell, w: dpadCell, h: dpadCell, radius: 6 });
-        buttons.push({ name: 'DpadLeft', kind: 'rect', x: dpadX, y: dpadY + dpadMid, w: dpadCell, h: dpadCell, radius: 6 });
-        buttons.push({ name: 'DpadRight', kind: 'rect', x: dpadX + dpadSize - dpadCell, y: dpadY + dpadMid, w: dpadCell, h: dpadCell, radius: 6 });
+        buttons.push({ name: 'DpadUp', kind: 'rect', x: dpadX + dpadMid, y: dpadY, w: dpadCell, h: dpadCell, radius: 7 });
+        buttons.push({ name: 'DpadDown', kind: 'rect', x: dpadX + dpadMid, y: dpadY + dpadSize - dpadCell, w: dpadCell, h: dpadCell, radius: 7 });
+        buttons.push({ name: 'DpadLeft', kind: 'rect', x: dpadX, y: dpadY + dpadMid, w: dpadCell, h: dpadCell, radius: 7 });
+        buttons.push({ name: 'DpadRight', kind: 'rect', x: dpadX + dpadSize - dpadCell, y: dpadY + dpadMid, w: dpadCell, h: dpadCell, radius: 7 });
 
         return { w: w, h: h, compact: compact, buttons: buttons, leftStick: leftStick, rightStick: rightStick };
       }
@@ -2234,10 +2269,10 @@
         }
       }
 
-      function drawStick(ctx, spec, nx, ny) {
+      function drawStick(ctx, spec, nx, ny, isOverlay) {
         ctx.beginPath();
         ctx.arc(spec.cx, spec.cy, spec.r, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(14, 14, 18, 0.78)';
+        ctx.fillStyle = isOverlay ? 'rgba(14, 14, 20, 0.28)' : 'rgba(14, 14, 18, 0.72)';
         ctx.fill();
         ctx.lineWidth = 1.5;
         ctx.strokeStyle = spec.stroke;
@@ -2249,10 +2284,10 @@
         var kr = spec.r * 0.44;
         ctx.beginPath();
         ctx.arc(kx, ky, kr, 0, Math.PI * 2);
-        ctx.fillStyle = '#23232c';
+        ctx.fillStyle = isOverlay ? 'rgba(35, 35, 44, 0.48)' : '#23232c';
         ctx.fill();
         ctx.lineWidth = 2;
-        ctx.strokeStyle = 'rgba(250, 250, 250, 0.78)';
+        ctx.strokeStyle = isOverlay ? 'rgba(250, 250, 250, 0.54)' : 'rgba(250, 250, 250, 0.78)';
         ctx.stroke();
       }
 
@@ -2265,6 +2300,7 @@
         var leftState = { touchId: null, mouseActive: false, rawX: 0, rawY: 0, outX: 0, outY: 0 };
         var rightState = { touchId: null, mouseActive: false, rawX: 0, rawY: 0, outX: 0, outY: 0 };
         var activeMouseBtn = null;
+        var lastTouchAt = 0;
 
         function draw() {
           rafDrawId = 0;
@@ -2278,6 +2314,7 @@
             canvas.height = Math.round(h * dpr);
           }
 
+          var isOverlay = !isDocked;
           layout = buildPadLayout(w, h, isDocked);
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
           ctx.clearRect(0, 0, w, h);
@@ -2292,17 +2329,24 @@
             } else {
               drawRoundedRect(ctx, btn.x, btn.y, btn.w, btn.h, btn.radius);
             }
-            ctx.fillStyle = active ? 'rgba(255, 90, 31, 0.5)' : 'rgba(18, 18, 24, 0.86)';
+            ctx.fillStyle = active
+              ? 'rgba(255, 90, 31, 0.44)'
+              : isOverlay
+                ? 'rgba(14, 14, 20, 0.34)'
+                : 'rgba(18, 18, 24, 0.78)';
             ctx.fill();
             ctx.lineWidth = 1.5;
-            ctx.strokeStyle = active ? '#ff5a1f' : btn.stroke || 'rgba(255, 255, 255, 0.26)';
+            ctx.strokeStyle = active
+              ? '#ff5a1f'
+              : btn.stroke || (isOverlay ? 'rgba(255, 255, 255, 0.32)' : 'rgba(255, 255, 255, 0.28)');
             ctx.stroke();
+            ctx.globalAlpha = active ? 0.96 : isOverlay ? 0.72 : 0.92;
             drawButtonSymbol(ctx, btn);
             ctx.restore();
           }
 
-          drawStick(ctx, layout.leftStick, leftState.rawX, leftState.rawY);
-          drawStick(ctx, layout.rightStick, rightState.rawX, rightState.rawY);
+          drawStick(ctx, layout.leftStick, leftState.rawX, leftState.rawY, isOverlay);
+          drawStick(ctx, layout.rightStick, rightState.rawX, rightState.rawY, isOverlay);
         }
 
         function scheduleDraw() {
@@ -2390,6 +2434,37 @@
           }
         }
 
+        function resetAllControls() {
+          touchToBtn.clear();
+          Array.from(activeCounts.keys()).forEach(function (padName) {
+            activeCounts.delete(padName);
+            setPadButton(padName, false);
+          });
+          activeMouseBtn = null;
+          resetStick('left');
+          resetStick('right');
+          scheduleDraw();
+        }
+
+        function reconcileActiveTouches(touchesList) {
+          var liveIds = new Set();
+          for (var i = 0; i < touchesList.length; i += 1) {
+            liveIds.add(touchesList[i].identifier);
+          }
+          Array.from(touchToBtn.entries()).forEach(function (pair) {
+            if (!liveIds.has(pair[0])) {
+              touchToBtn.delete(pair[0]);
+              releaseBtn(pair[1]);
+            }
+          });
+          if (leftState.touchId !== null && !liveIds.has(leftState.touchId)) {
+            resetStick('left');
+          }
+          if (rightState.touchId !== null && !liveIds.has(rightState.touchId)) {
+            resetStick('right');
+          }
+        }
+
         function localPt(cx, cy) {
           var r = canvas.getBoundingClientRect();
           return { x: cx - r.left, y: cy - r.top };
@@ -2399,10 +2474,12 @@
           'touchstart',
           function (e) {
             e.preventDefault();
+            lastTouchAt = performance.now();
             videoEl.muted = false;
             muted = false;
             audioBtn.textContent = 'Áudio: ON';
             videoEl.play().catch(function () {});
+            if (!layout) return;
             for (var i = 0; i < e.changedTouches.length; i += 1) {
               var t = e.changedTouches[i];
               var pt = localPt(t.clientX, t.clientY);
@@ -2435,6 +2512,7 @@
           'touchmove',
           function (e) {
             e.preventDefault();
+            lastTouchAt = performance.now();
             if (!layout) return;
             for (var i = 0; i < e.changedTouches.length; i += 1) {
               var t = e.changedTouches[i];
@@ -2454,12 +2532,14 @@
                 scheduleDraw();
               }
             }
+            reconcileActiveTouches(e.touches);
           },
           { passive: false }
         );
 
         function onTouchEnd(e) {
-          e.preventDefault();
+          if (e.target === canvas) e.preventDefault();
+          lastTouchAt = performance.now();
           for (var i = 0; i < e.changedTouches.length; i += 1) {
             var t = e.changedTouches[i];
             var btnName = touchToBtn.get(t.identifier);
@@ -2470,11 +2550,15 @@
             if (leftState.touchId === t.identifier) resetStick('left');
             if (rightState.touchId === t.identifier) resetStick('right');
           }
+          reconcileActiveTouches(e.touches);
         }
         canvas.addEventListener('touchend', onTouchEnd, { passive: false });
         canvas.addEventListener('touchcancel', onTouchEnd, { passive: false });
+        window.addEventListener('touchend', onTouchEnd, { passive: true });
+        window.addEventListener('touchcancel', onTouchEnd, { passive: true });
 
         canvas.addEventListener('mousedown', function (e) {
+          if (performance.now() - lastTouchAt < 900) return;
           if (e.button !== 0 || !layout) return;
           e.preventDefault();
           var pt = localPt(e.clientX, e.clientY);
@@ -2503,6 +2587,7 @@
         window.addEventListener(
           'mousemove',
           function (e) {
+            if (performance.now() - lastTouchAt < 900) return;
             if (!layout) return;
             if (leftState.mouseActive) {
               var ptL = localPt(e.clientX, e.clientY);
@@ -2534,13 +2619,23 @@
           if (rightState.mouseActive) resetStick('right');
         });
 
-        var ro = new ResizeObserver(function () {
+        window.addEventListener('blur', resetAllControls);
+        document.addEventListener('visibilitychange', function () {
+          if (document.hidden) resetAllControls();
+        });
+
+        var ro = new ResizeObserver(function (entries) {
+          var entry = entries[0];
+          if (entry && (entry.contentRect.width <= 1 || entry.contentRect.height <= 1)) {
+            resetAllControls();
+            return;
+          }
           scheduleDraw();
         });
         ro.observe(canvas);
         scheduleDraw();
 
-        return { scheduleDraw: scheduleDraw };
+        return { scheduleDraw: scheduleDraw, resetAllControls: resetAllControls };
       }
 
       var overlayPadCtrl = createPadController(padOverlayCanvas, false);
@@ -2554,13 +2649,23 @@
         }
       }
 
+      function getIsFullscreen() {
+        return Boolean(document.fullscreenElement || document.webkitFullscreenElement || pseudoFullscreen);
+      }
+
       function syncLayoutMode() {
         modePcBtn.classList.toggle('active', inputMode === 'kbm');
         modeMobileBtn.classList.toggle('active', inputMode === 'mobile');
 
         var isPortrait = window.innerHeight > window.innerWidth;
-        var isFs = Boolean(document.fullscreenElement);
+        var isFs = getIsFullscreen();
+        appShell.classList.toggle('is-fullscreen', isFs);
+        exitFsFloatingBtn.classList.toggle('hidden', !isFs);
+        fullscreenBtn.textContent = isFs ? 'Sair cheia' : 'Tela cheia';
         var dockBelow = inputMode === 'mobile' && isPortrait && !isFs;
+
+        overlayPadCtrl.resetAllControls();
+        dockPadCtrl.resetAllControls();
 
         if (inputMode === 'mobile') {
           if (document.pointerLockElement === focusLayer) {
@@ -2629,18 +2734,49 @@
         telemetryWrap.classList.toggle('hidden', !telemetryEnabled);
       });
 
-      fullscreenBtn.addEventListener('click', async function () {
-        try {
-          if (!document.fullscreenElement) {
-            await appShell.requestFullscreen();
-            if (inputMode === 'mobile' && screen.orientation && screen.orientation.lock) {
-              screen.orientation.lock('landscape').catch(function () {});
+      async function toggleFullscreenMode() {
+        var nativeFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+        if (!getIsFullscreen()) {
+          var enteredNative = false;
+          try {
+            if (typeof appShell.requestFullscreen === 'function') {
+              await appShell.requestFullscreen();
+              enteredNative = true;
+            } else if (typeof appShell.webkitRequestFullscreen === 'function') {
+              appShell.webkitRequestFullscreen();
+              enteredNative = true;
             }
-          } else {
+          } catch (e) {
+            enteredNative = false;
+          }
+          if (!enteredNative) {
+            pseudoFullscreen = true;
+          }
+          if (inputMode === 'mobile' && screen.orientation && screen.orientation.lock) {
+            screen.orientation.lock('landscape').catch(function () {});
+          }
+          syncLayoutMode();
+          return;
+        }
+
+        pseudoFullscreen = false;
+        try {
+          if (nativeFs && typeof document.exitFullscreen === 'function') {
             await document.exitFullscreen();
+          } else if (nativeFs && typeof document.webkitExitFullscreen === 'function') {
+            document.webkitExitFullscreen();
           }
         } catch (e) {}
-      });
+        if (screen.orientation && typeof screen.orientation.unlock === 'function') {
+          try {
+            screen.orientation.unlock();
+          } catch (e) {}
+        }
+        syncLayoutMode();
+      }
+
+      fullscreenBtn.addEventListener('click', toggleFullscreenMode);
+      exitFsFloatingBtn.addEventListener('click', toggleFullscreenMode);
 
       reconnectBtn.addEventListener('click', function () {
         lastOfferAt = 0;
@@ -2651,7 +2787,18 @@
 
       window.addEventListener('resize', syncLayoutMode, { passive: true });
       window.addEventListener('orientationchange', syncLayoutMode, { passive: true });
-      document.addEventListener('fullscreenchange', syncLayoutMode);
+      document.addEventListener('fullscreenchange', function () {
+        if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+          pseudoFullscreen = false;
+        }
+        syncLayoutMode();
+      });
+      document.addEventListener('webkitfullscreenchange', function () {
+        if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+          pseudoFullscreen = false;
+        }
+        syncLayoutMode();
+      });
     })();
   </script>
 </body>

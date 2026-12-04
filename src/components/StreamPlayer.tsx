@@ -72,6 +72,7 @@ export const StreamPlayer = memo(function StreamPlayer({
   const [muted, setMuted] = useState(false);
   const [volume, setVolume] = useState(75);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [pseudoFullscreen, setPseudoFullscreen] = useState(false);
   const [isPortrait, setIsPortrait] = useState(
     () => typeof window !== 'undefined' && window.innerHeight > window.innerWidth
   );
@@ -250,7 +251,10 @@ export const StreamPlayer = memo(function StreamPlayer({
     if (!layer) return;
 
     const handleFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      const nativeFs = Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+      if (!nativeFs) setPseudoFullscreen(false);
+      setIsFullscreen(nativeFs);
     };
 
     const handleLockChange = () => {
@@ -394,6 +398,7 @@ export const StreamPlayer = memo(function StreamPlayer({
     document.addEventListener('keyup', handleKeyUp, true);
     document.addEventListener('mouseup', handleMouseUp);
     document.addEventListener('fullscreenchange', handleFsChange);
+    document.addEventListener('webkitfullscreenchange', handleFsChange);
     document.addEventListener('pointerlockchange', handleLockChange);
     window.addEventListener('blur', handleBlur);
     document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -410,6 +415,7 @@ export const StreamPlayer = memo(function StreamPlayer({
       document.removeEventListener('keyup', handleKeyUp, true);
       document.removeEventListener('mouseup', handleMouseUp);
       document.removeEventListener('fullscreenchange', handleFsChange);
+      document.removeEventListener('webkitfullscreenchange', handleFsChange);
       document.removeEventListener('pointerlockchange', handleLockChange);
       window.removeEventListener('blur', handleBlur);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -418,21 +424,57 @@ export const StreamPlayer = memo(function StreamPlayer({
 
   const toggleFullscreen = async () => {
     soundEngine.unlock();
-    const target = containerRef.current;
+    const target = containerRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => void }) | null;
     if (!target) return;
-    try {
-      if (!document.fullscreenElement) {
-        await target.requestFullscreen();
-        if (inputMode === 'mobile' && screen.orientation && 'lock' in screen.orientation) {
-          await (screen.orientation as ScreenOrientation & { lock: (o: string) => Promise<void> })
-            .lock('landscape')
-            .catch(() => undefined);
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => void;
+    };
+    const nativeFs = Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+    const activeFs = nativeFs || pseudoFullscreen;
+
+    if (!activeFs) {
+      let enteredNative = false;
+      try {
+        if (typeof target.requestFullscreen === 'function') {
+          await target.requestFullscreen();
+          enteredNative = true;
+        } else if (typeof target.webkitRequestFullscreen === 'function') {
+          target.webkitRequestFullscreen();
+          enteredNative = true;
         }
-      } else {
-        await document.exitFullscreen();
+      } catch {
+        enteredNative = false;
+      }
+      if (!enteredNative) {
+        setPseudoFullscreen(true);
+        setIsFullscreen(true);
+      }
+      if (inputMode === 'mobile' && screen.orientation && 'lock' in screen.orientation) {
+        await (screen.orientation as ScreenOrientation & { lock: (o: string) => Promise<void> })
+          .lock('landscape')
+          .catch(() => undefined);
+      }
+      return;
+    }
+
+    setPseudoFullscreen(false);
+    setIsFullscreen(false);
+    try {
+      if (nativeFs && typeof doc.exitFullscreen === 'function') {
+        await doc.exitFullscreen();
+      } else if (nativeFs && typeof doc.webkitExitFullscreen === 'function') {
+        doc.webkitExitFullscreen();
       }
     } catch {
-      // ignore fullscreen errors
+      // ignore fullscreen exit errors
+    }
+    if (screen.orientation && 'unlock' in screen.orientation) {
+      try {
+        (screen.orientation as ScreenOrientation & { unlock?: () => void }).unlock?.();
+      } catch {
+        // ignore orientation unlock errors
+      }
     }
   };
 
@@ -460,7 +502,11 @@ export const StreamPlayer = memo(function StreamPlayer({
   );
 
   return (
-    <section className={styles.playerShell} ref={containerRef} aria-label="Transmissão GTA VI">
+    <section
+      className={`${styles.playerShell} ${pseudoFullscreen ? styles.playerShellPseudoFs : ''}`}
+      ref={containerRef}
+      aria-label="Transmissão GTA VI"
+    >
       <div className={styles.viewport}>
         <WhepVideoSurface videoRef={videoRef} canvasRef={canvasRef} className={styles.videoEl} />
 
@@ -632,6 +678,17 @@ export const StreamPlayer = memo(function StreamPlayer({
               />
             </div>
           </div>
+        )}
+        {isFullscreen && (
+          <button
+            type="button"
+            className={styles.exitFsFloating}
+            onClick={() => void toggleFullscreen()}
+            aria-label="Sair da tela cheia"
+          >
+            <Minimize2 size={12} />
+            <span>Sair cheia</span>
+          </button>
         )}
       </div>
 

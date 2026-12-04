@@ -14,12 +14,19 @@
 }
 
 .playerShell:fullscreen,
-.playerShell:-webkit-full-screen {
+.playerShell:-webkit-full-screen,
+.playerShellPseudoFs {
   border: none;
   border-radius: 0;
   width: 100vw;
   height: 100dvh;
   background-color: #000;
+}
+
+.playerShellPseudoFs {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
 }
 
 .viewport {
@@ -34,7 +41,8 @@
 }
 
 .playerShell:fullscreen .viewport,
-.playerShell:-webkit-full-screen .viewport {
+.playerShell:-webkit-full-screen .viewport,
+.playerShellPseudoFs .viewport {
   flex: 1;
   aspect-ratio: auto;
   max-height: none;
@@ -45,11 +53,32 @@
 /* Pure Fullscreen: Hide all overlay bars, telemetry, hints and bottom bar */
 .playerShell:fullscreen .topOverlay,
 .playerShell:-webkit-full-screen .topOverlay,
+.playerShellPseudoFs .topOverlay,
 .playerShell:fullscreen .controlBar,
 .playerShell:-webkit-full-screen .controlBar,
+.playerShellPseudoFs .controlBar,
 .playerShell:fullscreen .centerHint,
-.playerShell:-webkit-full-screen .centerHint {
+.playerShell:-webkit-full-screen .centerHint,
+.playerShellPseudoFs .centerHint {
   display: none !important;
+}
+
+.exitFsFloating {
+  position: absolute;
+  top: calc(46px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  padding: 4px 10px;
+  border-radius: 4px;
+  background-color: rgba(9, 9, 11, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .videoEl {

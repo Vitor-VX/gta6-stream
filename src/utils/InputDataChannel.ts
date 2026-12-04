@@ -35,15 +35,18 @@ export const PAD_TO_KEY_BIT: Record<string, number> = {
   Square: 7,
 };
 
-// Byte 9 (mouseButtons uint8, bits 0..2): botões físicos do mouse
+// Byte 9 (mouseButtons uint8, bits 0..2): botões do mouse + gatilhos DualSense R2/L2
 export const MOUSE_BUTTON_BIT_INDEX: Record<'left' | 'right' | 'middle', number> = {
   left: 0,
   right: 1,
   middle: 2,
 };
 
-// Mantido vazio para evitar colisão silenciosa entre clique do mouse e gatilhos L2/R2
-export const PAD_TO_MOUSE_BIT: Record<string, number> = {};
+// No mobile, R2/L2 disparam mouseButtons (0/1) E padButtons (4/2) para compatibilidade total
+export const PAD_TO_MOUSE_BIT: Record<string, number> = {
+  R2: 0,
+  L2: 1,
+};
 
 // Bytes 14-15 (padButtons uint16 LE, bits 0..15): ações extras e DualSense dedicados
 export const KEY_TO_PAD_BIT: Record<string, number> = {

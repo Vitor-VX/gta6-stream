@@ -122,12 +122,19 @@ self.onmessage = function (event) {
     case 'stick': {
       const x = Number.isFinite(msg.x) ? Math.max(-1, Math.min(1, Number(msg.x))) : 0;
       const y = Number.isFinite(msg.y) ? Math.max(-1, Math.min(1, Number(msg.y))) : 0;
+      const wasActive =
+        msg.stick === 'right'
+          ? currentState.gamepad.rightX !== 0 || currentState.gamepad.rightY !== 0
+          : currentState.gamepad.leftX !== 0 || currentState.gamepad.leftY !== 0;
       if (msg.stick === 'right') {
         currentState.gamepad.rightX = x;
         currentState.gamepad.rightY = y;
       } else {
         currentState.gamepad.leftX = x;
         currentState.gamepad.leftY = y;
+      }
+      if (wasActive && x === 0 && y === 0 && pollTimer !== null) {
+        packAndEmit();
       }
       break;
     }
