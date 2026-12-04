@@ -1,6 +1,6 @@
 'use strict';
 
-const POLL_INTERVAL_MS = 8;
+const POLL_INTERVAL_MS = 2;
 const PACKET_BYTES = 16;
 const RIGHT_STICK_LOOK_SENSITIVITY = 14;
 
