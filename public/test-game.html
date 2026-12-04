@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+  />
+  <title>Ludora · Teste Puro WHEP + WebSocket</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #09090b;
+      color: #f4f4f5;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .root {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+    }
+
+    .bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 6px 10px;
+      background: #111114;
+      border-bottom: 1px solid #26262e;
+      font-size: 12px;
+      line-height: 1.2;
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+
+    .stats {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn {
+      background: #18181d;
+      color: #f4f4f5;
+      border: 1px solid #2e2e38;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+
+    .btn:active {
+      background: #ff5a1f;
+      color: #09090b;
+      border-color: #ff5a1f;
+    }
+
+    .stage {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 0;
+      background: #000;
+      overflow: hidden;
+    }
+
+    video {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: #000;
+      pointer-events: none;
+    }
+
+    .mouse-surface {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      cursor: crosshair;
+    }
+
+    .controls-row {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 12px;
+      z-index: 3;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+      pointer-events: none;
+    }
+
+    .pad-group {
+      display: grid;
+      grid-template-columns: repeat(3, 52px);
+      grid-template-rows: repeat(2, 48px);
+      gap: 6px;
+      pointer-events: auto;
+    }
+
+    .action-group {
+      display: grid;
+      grid-template-columns: repeat(2, 68px);
+      grid-template-rows: repeat(2, 48px);
+      gap: 6px;
+      pointer-events: auto;
+    }
+
+    .ctrl-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(17, 17, 20, 0.78);
+      border: 1px solid #3f3f4a;
+      color: #f4f4f5;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .ctrl-btn.active {
+      background: rgba(255, 90, 31, 0.9);
+      border-color: #ff5a1f;
+      color: #09090b;
+    }
+
+    .spacer {
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="root">
+    <header class="bar">
+      <div class="stats">
+        <span id="wsStatus">WS: conectando...</span>
+        <span id="whepStatus">WHEP: conectando...</span>
+        <span id="pingLog">RTT: -- ms</span>
+        <span id="inputLog">Inputs: 0</span>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn" id="audioBtn">Som: Mudo</button>
+        <button type="button" class="btn" id="reconnectBtn">Reconectar</button>
+      </div>
+    </header>
+
+    <main class="stage">
+      <video id="whepVideo" autoplay playsinline muted disablepictureinpicture></video>
+
+      <div id="mouseSurface" class="mouse-surface" aria-label="Área de controle mouse e toque"></div>
+
+      <div class="controls-row">
+        <div class="pad-group">
+          <div class="spacer"></div>
+          <div class="ctrl-btn" data-kind="key" data-code="KeyW">W</div>
+          <div class="spacer"></div>
+          <div class="ctrl-btn" data-kind="key" data-code="KeyA">A</div>
+          <div class="ctrl-btn" data-kind="key" data-code="KeyS">S</div>
+          <div class="ctrl-btn" data-kind="key" data-code="KeyD">D</div>
+        </div>
+
+        <div class="action-group">
+          <div class="ctrl-btn" data-kind="key" data-code="Space">PULAR</div>
+          <div class="ctrl-btn" data-kind="key" data-code="ShiftLeft">CORRER</div>
+          <div class="ctrl-btn" data-kind="mouse" data-button="2">MIRAR</div>
+          <div class="ctrl-btn" data-kind="mouse" data-button="0">ATIRAR</div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var videoEl = document.getElementById('whepVideo');
+      var mouseSurface = document.getElementById('mouseSurface');
+      var wsStatusEl = document.getElementById('wsStatus');
+      var whepStatusEl = document.getElementById('whepStatus');
+      var pingLogEl = document.getElementById('pingLog');
+      var inputLogEl = document.getElementById('inputLog');
+      var audioBtn = document.getElementById('audioBtn');
+      var reconnectBtn = document.getElementById('reconnectBtn');
+      var ctrlButtons = document.querySelectorAll('.ctrl-btn');
+
+      var ws = null;
+      var pc = null;
+      var seq = 1;
+      var inputCount = 0;
+      var pingIntervalId = null;
+      var reconnectWsTimer = null;
+      var reconnectWhepTimer = null;
+
+      var lastMouseX = null;
+      var lastMouseY = null;
+      var activeTouchId = null;
+      var lastTouchX = 0;
+      var lastTouchY = 0;
+
+      var BACKEND_ORIGIN = 'https://trediogold.online';
+      var CONTROL_TOKEN_FALLBACK = 'test-control-token';
+
+      function getWsUrl() {
+        var proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        return proto + '//' + window.location.host + '/ws';
+      }
+
+      function getControlToken() {
+        try {
+          var params = new URLSearchParams(window.location.search);
+          var fromQuery = params.get('controlToken');
+          if (fromQuery && fromQuery.length >= 10) return fromQuery;
+        } catch (e) {}
+        return CONTROL_TOKEN_FALLBACK;
+      }
+
+      function getUserToken() {
+        try {
+          return window.localStorage.getItem('ludora_user_token') || undefined;
+        } catch (e) {
+          return undefined;
+        }
+      }
+
+      function sendInputNow(channel, payload) {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        ws.send(
+          JSON.stringify({
+            type: 'control:input',
+            controlToken: getControlToken(),
+            seq: seq++,
+            channel: channel,
+            payload: payload
+          })
+        );
+        inputCount += 1;
+        inputLogEl.textContent = 'Inputs: ' + inputCount;
+      }
+
+      function connectWebSocket() {
+        if (reconnectWsTimer) {
+          clearTimeout(reconnectWsTimer);
+          reconnectWsTimer = null;
+        }
+        if (ws) {
+          ws.onopen = null;
+          ws.onmessage = null;
+          ws.onclose = null;
+          ws.onerror = null;
+          try {
+            ws.close();
+          } catch (e) {}
+        }
+
+        wsStatusEl.textContent = 'WS: conectando...';
+        ws = new WebSocket(getWsUrl());
+
+        ws.onopen = function () {
+          wsStatusEl.textContent = 'WS: conectado';
+          ws.send(
+            JSON.stringify({
+              type: 'auth:sync',
+              userToken: getUserToken()
+            })
+          );
+          ws.send(JSON.stringify({ type: 'ping', ts: performance.now() }));
+        };
+
+        ws.onmessage = function (event) {
+          try {
+            var msg = JSON.parse(event.data);
+            if (msg.type === 'pong' && typeof msg.ts === 'number') {
+              var rtt = Math.max(0, Math.round(performance.now() - msg.ts));
+              pingLogEl.textContent = 'RTT: ' + rtt + ' ms';
+            }
+          } catch (e) {}
+        };
+
+        ws.onclose = function () {
+          wsStatusEl.textContent = 'WS: desconectado';
+          reconnectWsTimer = setTimeout(connectWebSocket, 1500);
+        };
+
+        ws.onerror = function () {
+          wsStatusEl.textContent = 'WS: erro';
+          try {
+            ws.close();
+          } catch (e) {}
+        };
+      }
+
+      function startPingLoop() {
+        if (pingIntervalId) clearInterval(pingIntervalId);
+        pingIntervalId = setInterval(function () {
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'ping', ts: performance.now() }));
+          }
+        }, 1000);
+      }
+
+      function applyLowBuffer(peer) {
+        if (!peer || typeof peer.getReceivers !== 'function') return;
+        var receivers = peer.getReceivers();
+        for (var i = 0; i < receivers.length; i += 1) {
+          var r = receivers[i];
+          try {
+            if ('jitterBufferTarget' in r) r.jitterBufferTarget = 0;
+            if ('playoutDelayHint' in r) r.playoutDelayHint = 0;
+          } catch (e) {}
+        }
+      }
+
+      async function probeWhep(url) {
+        var controller = new AbortController();
+        var timer = setTimeout(function () {
+          controller.abort();
+        }, 3000);
+        try {
+          var res = await fetch(url, { method: 'OPTIONS', signal: controller.signal });
+          clearTimeout(timer);
+          return res.ok || res.status === 204 || res.status === 405;
+        } catch (e) {
+          clearTimeout(timer);
+          return false;
+        }
+      }
+
+      async function connectWhep() {
+        if (reconnectWhepTimer) {
+          clearTimeout(reconnectWhepTimer);
+          reconnectWhepTimer = null;
+        }
+        if (pc) {
+          pc.onconnectionstatechange = null;
+          pc.ontrack = null;
+          try {
+            pc.close();
+          } catch (e) {}
+          pc = null;
+        }
+
+        whepStatusEl.textContent = 'WHEP: procurando...';
+
+        var targetUrl = '/cs2/whep';
+        var localOk = await probeWhep(targetUrl);
+        if (!localOk) {
+          var directUrl = BACKEND_ORIGIN + '/cs2/whep';
+          var directOk = await probeWhep(directUrl);
+          if (!directOk) {
+            whepStatusEl.textContent = 'WHEP: offline (retry 3s)';
+            reconnectWhepTimer = setTimeout(connectWhep, 3000);
+            return;
+          }
+          targetUrl = directUrl;
+        }
+
+        pc = new RTCPeerConnection({
+          iceServers: [
+            { urls: 'stun:stun.cloudflare.com:3478' },
+            { urls: 'stun:stun.l.google.com:19302' }
+          ],
+          iceTransportPolicy: 'all'
+        });
+
+        pc.addTransceiver('video', { direction: 'recvonly' });
+        pc.addTransceiver('audio', { direction: 'recvonly' });
+        applyLowBuffer(pc);
+
+        var stream = new MediaStream();
+        videoEl.srcObject = stream;
+
+        pc.ontrack = function (event) {
+          applyLowBuffer(pc);
+          var targetStream = event.streams && event.streams[0] ? event.streams[0] : stream;
+          if (!event.streams || !event.streams[0]) {
+            if (stream.getTracks().indexOf(event.track) === -1) {
+              stream.addTrack(event.track);
+            }
+          }
+          if (videoEl.srcObject !== targetStream) {
+            videoEl.srcObject = targetStream;
+          }
+          videoEl.play().catch(function () {});
+          whepStatusEl.textContent = 'WHEP: ao vivo';
+        };
+
+        pc.onconnectionstatechange = function () {
+          if (!pc) return;
+          if (pc.connectionState === 'connected') {
+            whepStatusEl.textContent = 'WHEP: ao vivo';
+          } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+            whepStatusEl.textContent = 'WHEP: reconectando...';
+            reconnectWhepTimer = setTimeout(connectWhep, 2000);
+          }
+        };
+
+        try {
+          var offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+
+          if (pc.iceGatheringState !== 'complete') {
+            await new Promise(function (resolve) {
+              var timeout = setTimeout(resolve, 4000);
+              pc.addEventListener('icegatheringstatechange', function onGather() {
+                if (!pc || pc.iceGatheringState === 'complete') {
+                  clearTimeout(timeout);
+                  if (pc) pc.removeEventListener('icegatheringstatechange', onGather);
+                  resolve();
+                }
+              });
+            });
+          }
+
+          var resp = await fetch(targetUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/sdp' },
+            body: pc.localDescription ? pc.localDescription.sdp : ''
+          });
+          if (!resp.ok) throw new Error('HTTP ' + resp.status);
+
+          var answerSdp = await resp.text();
+          await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
+          applyLowBuffer(pc);
+        } catch (err) {
+          whepStatusEl.textContent = 'WHEP: falha (retry 3s)';
+          if (pc) {
+            try {
+              pc.close();
+            } catch (e) {}
+            pc = null;
+          }
+          reconnectWhepTimer = setTimeout(connectWhep, 3000);
+        }
+      }
+
+      // Direct DOM mouse listeners (no setTimeout, no requestAnimationFrame)
+      mouseSurface.addEventListener('mousemove', function (e) {
+        var locked = document.pointerLockElement === mouseSurface;
+        var dx = 0;
+        var dy = 0;
+
+        if (locked || (typeof e.movementX === 'number' && (e.movementX !== 0 || e.movementY !== 0))) {
+          dx = e.movementX || 0;
+          dy = e.movementY || 0;
+          lastMouseX = e.clientX;
+          lastMouseY = e.clientY;
+        } else {
+          if (lastMouseX !== null && lastMouseY !== null) {
+            dx = e.clientX - lastMouseX;
+            dy = e.clientY - lastMouseY;
+          }
+          lastMouseX = e.clientX;
+          lastMouseY = e.clientY;
+        }
+
+        if (dx !== 0 || dy !== 0) {
+          sendInputNow('mouse', { kind: 'mousemove', dx: dx, dy: dy });
+        }
+      });
+
+      mouseSurface.addEventListener('mousedown', function (e) {
+        e.preventDefault();
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+        sendInputNow('mouse', { kind: 'mousedown', button: e.button });
+      });
+
+      mouseSurface.addEventListener('mouseup', function (e) {
+        e.preventDefault();
+        sendInputNow('mouse', { kind: 'mouseup', button: e.button });
+      });
+
+      mouseSurface.addEventListener('mouseleave', function () {
+        lastMouseX = null;
+        lastMouseY = null;
+      });
+
+      mouseSurface.addEventListener('contextmenu', function (e) {
+        e.preventDefault();
+      });
+
+      mouseSurface.addEventListener('click', function () {
+        videoEl.muted = false;
+        audioBtn.textContent = 'Som: Ativo';
+        videoEl.play().catch(function () {});
+        if (mouseSurface.requestPointerLock) {
+          try {
+            mouseSurface.requestPointerLock();
+          } catch (e) {}
+        }
+      });
+
+      // Direct DOM touch listeners on stage ({ passive: false })
+      mouseSurface.addEventListener(
+        'touchstart',
+        function (e) {
+          e.preventDefault();
+          var t = e.changedTouches[0];
+          if (t) {
+            activeTouchId = t.identifier;
+            lastTouchX = t.clientX;
+            lastTouchY = t.clientY;
+          }
+          videoEl.play().catch(function () {});
+        },
+        { passive: false }
+      );
+
+      mouseSurface.addEventListener(
+        'touchmove',
+        function (e) {
+          e.preventDefault();
+          for (var i = 0; i < e.changedTouches.length; i += 1) {
+            var t = e.changedTouches[i];
+            if (t.identifier === activeTouchId) {
+              var dx = t.clientX - lastTouchX;
+              var dy = t.clientY - lastTouchY;
+              lastTouchX = t.clientX;
+              lastTouchY = t.clientY;
+              if (dx !== 0 || dy !== 0) {
+                sendInputNow('mouse', { kind: 'mousemove', dx: dx * 1.4, dy: dy * 1.4 });
+              }
+              break;
+            }
+          }
+        },
+        { passive: false }
+      );
+
+      mouseSurface.addEventListener(
+        'touchend',
+        function (e) {
+          e.preventDefault();
+          for (var i = 0; i < e.changedTouches.length; i += 1) {
+            if (e.changedTouches[i].identifier === activeTouchId) {
+              activeTouchId = null;
+              break;
+            }
+          }
+        },
+        { passive: false }
+      );
+
+      mouseSurface.addEventListener(
+        'touchcancel',
+        function (e) {
+          e.preventDefault();
+          activeTouchId = null;
+        },
+        { passive: false }
+      );
+
+      // Direct DOM listeners for touch & mouse virtual buttons
+      for (var i = 0; i < ctrlButtons.length; i += 1) {
+        (function (btn) {
+          var kind = btn.getAttribute('data-kind');
+          var code = btn.getAttribute('data-code');
+          var mouseBtn = Number(btn.getAttribute('data-button') || 0);
+
+          function press() {
+            btn.classList.add('active');
+            if (kind === 'key') {
+              sendInputNow('input', { kind: 'keydown', code: code });
+            } else {
+              sendInputNow('mouse', { kind: 'mousedown', button: mouseBtn });
+            }
+          }
+
+          function release() {
+            btn.classList.remove('active');
+            if (kind === 'key') {
+              sendInputNow('input', { kind: 'keyup', code: code });
+            } else {
+              sendInputNow('mouse', { kind: 'mouseup', button: mouseBtn });
+            }
+          }
+
+          btn.addEventListener(
+            'touchstart',
+            function (e) {
+              e.preventDefault();
+              e.stopPropagation();
+              press();
+            },
+            { passive: false }
+          );
+
+          btn.addEventListener(
+            'touchend',
+            function (e) {
+              e.preventDefault();
+              e.stopPropagation();
+              release();
+            },
+            { passive: false }
+          );
+
+          btn.addEventListener(
+            'touchcancel',
+            function (e) {
+              e.preventDefault();
+              release();
+            },
+            { passive: false }
+          );
+
+          btn.addEventListener('mousedown', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            press();
+          });
+
+          btn.addEventListener('mouseup', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            release();
+          });
+
+          btn.addEventListener('mouseleave', function () {
+            if (btn.classList.contains('active')) release();
+          });
+        })(ctrlButtons[i]);
+      }
+
+      // Direct keyboard capture
+      document.addEventListener('keydown', function (e) {
+        if (e.repeat) return;
+        e.preventDefault();
+        sendInputNow('input', { kind: 'keydown', code: e.code });
+      });
+
+      document.addEventListener('keyup', function (e) {
+        e.preventDefault();
+        sendInputNow('input', { kind: 'keyup', code: e.code });
+      });
+
+      audioBtn.addEventListener('click', function () {
+        videoEl.muted = !videoEl.muted;
+        audioBtn.textContent = videoEl.muted ? 'Som: Mudo' : 'Som: Ativo';
+        videoEl.play().catch(function () {});
+      });
+
+      reconnectBtn.addEventListener('click', function () {
+        connectWebSocket();
+        connectWhep();
+      });
+
+      connectWebSocket();
+      startPingLoop();
+      connectWhep();
+    })();
+  </script>
+</body>
+</html>
