@@ -10,6 +10,7 @@ import {
   sendControlIceCandidate,
 } from '../utils/api';
 import { WebCodecsRenderer } from '../utils/WebCodecsRenderer';
+import { INPUT_DELAY_MS, InputBufferSync } from '../utils/InputBufferSync';
 
 const BACKEND_ORIGIN = 'https://trediogold.online';
 const ICE_SERVERS: RTCIceServer[] = [
@@ -72,6 +73,10 @@ export type InputMessagePayload =
   | { type: 'mouseup'; button: 'left' | 'middle' | 'right' }
   | { type: 'gamepad_button'; button: string; pressed: boolean }
   | { type: 'gamepad_stick'; stick: 'left' | 'right'; x: number; y: number };
+
+type BufferedInputEvent =
+  | { kind: 'mouse'; dx: number; dy: number }
+  | { kind: 'raw'; message: InputMessagePayload };
 
 interface UseWebRTCStreamOptions {
   enabled: boolean;
@@ -230,6 +235,7 @@ export function useWebRTCStream({
   const pendingMouseDxRef = useRef(0);
   const pendingMouseDyRef = useRef(0);
   const mouseBufRef = useRef(new DataView(new ArrayBuffer(13)));
+  const inputBufferSyncRef = useRef<InputBufferSync<BufferedInputEvent> | null>(null);
 
   const prevDecodeRef = useRef({ time: 0, frames: 0 });
   const prevJbRef = useRef({ delay: 0, emitted: 0 });
@@ -267,6 +273,7 @@ export function useWebRTCStream({
   }, []);
 
   const releaseAll = useCallback(() => {
+    inputBufferSyncRef.current?.clear();
     pendingMouseDxRef.current = 0;
     pendingMouseDyRef.current = 0;
 
@@ -424,6 +431,7 @@ export function useWebRTCStream({
     }
     inputConnectingRef.current = false;
     lastLoggedRouteRef.current = null;
+    inputBufferSyncRef.current?.clear();
     pendingQueueRef.current.length = 0;
 
     if (mouseChannelRef.current) {
@@ -478,7 +486,7 @@ export function useWebRTCStream({
     });
   }, [handleChannelMessage, patchDiagnostics]);
 
-  const sendMouseDeltaDirect = useCallback((dx: number, dy: number) => {
+  const sendMouseDeltaNow = useCallback((dx: number, dy: number) => {
     if (!canSendInputRef.current) return;
     const ix = Math.max(-32768, Math.min(32767, Math.trunc(dx))) | 0;
     const iy = Math.max(-32768, Math.min(32767, Math.trunc(dy))) | 0;
@@ -503,26 +511,7 @@ export function useWebRTCStream({
     }
   }, []);
 
-  const queueMouseDelta = useCallback(
-    (dx: number, dy: number) => {
-      if (!canSendInputRef.current) return;
-      const ndx = Number(dx);
-      const ndy = Number(dy);
-      if (!Number.isFinite(ndx) || !Number.isFinite(ndy)) return;
-      pendingMouseDxRef.current += ndx;
-      pendingMouseDyRef.current += ndy;
-      const ix = Math.trunc(pendingMouseDxRef.current);
-      const iy = Math.trunc(pendingMouseDyRef.current);
-      if (ix !== 0 || iy !== 0) {
-        pendingMouseDxRef.current -= ix;
-        pendingMouseDyRef.current -= iy;
-        sendMouseDeltaDirect(ix, iy);
-      }
-    },
-    [sendMouseDeltaDirect]
-  );
-
-  const sendRaw = useCallback((message: InputMessagePayload) => {
+  const sendRawNow = useCallback((message: InputMessagePayload) => {
     if (!canSendInputRef.current) return;
     const payload = { ...message, clientTs: performance.now() };
     const data = JSON.stringify(payload);
@@ -543,19 +532,75 @@ export function useWebRTCStream({
     }
   }, []);
 
+  useEffect(() => {
+    const sync = new InputBufferSync<BufferedInputEvent>(
+      (ev) => {
+        if (ev.kind === 'mouse') {
+          sendMouseDeltaNow(ev.dx, ev.dy);
+        } else {
+          sendRawNow(ev.message);
+        }
+      },
+      INPUT_DELAY_MS,
+      5
+    );
+    inputBufferSyncRef.current = sync;
+    return () => {
+      sync.destroy();
+      if (inputBufferSyncRef.current === sync) {
+        inputBufferSyncRef.current = null;
+      }
+    };
+  }, [sendMouseDeltaNow, sendRawNow]);
+
+  const queueMouseDelta = useCallback(
+    (dx: number, dy: number) => {
+      if (!canSendInputRef.current) return;
+      const ndx = Number(dx);
+      const ndy = Number(dy);
+      if (!Number.isFinite(ndx) || !Number.isFinite(ndy)) return;
+      pendingMouseDxRef.current += ndx;
+      pendingMouseDyRef.current += ndy;
+      const ix = Math.trunc(pendingMouseDxRef.current);
+      const iy = Math.trunc(pendingMouseDyRef.current);
+      if (ix !== 0 || iy !== 0) {
+        pendingMouseDxRef.current -= ix;
+        pendingMouseDyRef.current -= iy;
+        if (inputBufferSyncRef.current) {
+          inputBufferSyncRef.current.enqueue({ kind: 'mouse', dx: ix, dy: iy });
+        } else {
+          sendMouseDeltaNow(ix, iy);
+        }
+      }
+    },
+    [sendMouseDeltaNow]
+  );
+
+  const enqueueRaw = useCallback(
+    (message: InputMessagePayload) => {
+      if (!canSendInputRef.current) return;
+      if (inputBufferSyncRef.current) {
+        inputBufferSyncRef.current.enqueue({ kind: 'raw', message });
+      } else {
+        sendRawNow(message);
+      }
+    },
+    [sendRawNow]
+  );
+
   const setKeyHeld = useCallback(
     (code: string, pressed: boolean) => {
       if (!canSendInputRef.current) return;
       if (pressed) {
         if (heldKeysRef.current.has(code)) return;
         heldKeysRef.current.add(code);
-        sendRaw({ type: 'keydown', code });
+        enqueueRaw({ type: 'keydown', code });
       } else {
         if (!heldKeysRef.current.delete(code)) return;
-        sendRaw({ type: 'keyup', code });
+        enqueueRaw({ type: 'keyup', code });
       }
     },
-    [sendRaw]
+    [enqueueRaw]
   );
 
   const setMouseBtnHeld = useCallback(
@@ -564,13 +609,13 @@ export function useWebRTCStream({
       if (pressed) {
         if (heldButtonsRef.current.has(button)) return;
         heldButtonsRef.current.add(button);
-        sendRaw({ type: 'mousedown', button });
+        enqueueRaw({ type: 'mousedown', button });
       } else {
         if (!heldButtonsRef.current.delete(button)) return;
-        sendRaw({ type: 'mouseup', button });
+        enqueueRaw({ type: 'mouseup', button });
       }
     },
-    [sendRaw]
+    [enqueueRaw]
   );
 
   const setPadButton = useCallback(
@@ -579,21 +624,21 @@ export function useWebRTCStream({
       if (pressed) {
         if (heldPadButtonsRef.current.has(buttonName)) return;
         heldPadButtonsRef.current.add(buttonName);
-        sendRaw({ type: 'gamepad_button', button: buttonName, pressed: true });
+        enqueueRaw({ type: 'gamepad_button', button: buttonName, pressed: true });
       } else {
         if (!heldPadButtonsRef.current.delete(buttonName)) return;
-        sendRaw({ type: 'gamepad_button', button: buttonName, pressed: false });
+        enqueueRaw({ type: 'gamepad_button', button: buttonName, pressed: false });
       }
     },
-    [sendRaw]
+    [enqueueRaw]
   );
 
   const sendStick = useCallback(
     (stick: 'left' | 'right', x: number, y: number) => {
       if (!canSendInputRef.current) return;
-      sendRaw({ type: 'gamepad_stick', stick, x, y });
+      enqueueRaw({ type: 'gamepad_stick', stick, x, y });
     },
-    [sendRaw]
+    [enqueueRaw]
   );
 
   const connectInputPeer = useCallback(async () => {

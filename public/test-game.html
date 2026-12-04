@@ -719,7 +719,61 @@
         });
       }
 
-      // ---------- Direct Input Senders (zero setTimeout / rAF) ----------
+      // ---------- Input Buffer Sync (50ms Xbox Cloud Gaming-style FIFO queue) ----------
+      var INPUT_DELAY_MS = 50;
+
+      function createInputBufferSync(onDispatch, delayMs, tickMs) {
+        var delay = typeof delayMs === 'number' && delayMs >= 0 ? delayMs : INPUT_DELAY_MS;
+        var intervalMs = typeof tickMs === 'number' && tickMs >= 1 ? tickMs : 5;
+        var queue = [];
+        var headIdx = 0;
+        var timerId = null;
+
+        function processQueue() {
+          var now = performance.now();
+          while (headIdx < queue.length) {
+            var entry = queue[headIdx];
+            if (now - entry.ts < delay) break;
+            headIdx += 1;
+            try {
+              onDispatch(entry.item);
+            } catch (e) {}
+          }
+          if (headIdx >= queue.length) {
+            queue.length = 0;
+            headIdx = 0;
+            if (timerId !== null) {
+              clearInterval(timerId);
+              timerId = null;
+            }
+          } else if (headIdx >= 128 && headIdx * 2 >= queue.length) {
+            queue = queue.slice(headIdx);
+            headIdx = 0;
+          }
+        }
+
+        return {
+          enqueue: function (item) {
+            if (delay <= 0) {
+              onDispatch(item);
+              return;
+            }
+            queue.push({ item: item, ts: performance.now() });
+            if (timerId === null) {
+              timerId = setInterval(processQueue, intervalMs);
+            }
+          },
+          clear: function () {
+            queue.length = 0;
+            headIdx = 0;
+            if (timerId !== null) {
+              clearInterval(timerId);
+              timerId = null;
+            }
+          }
+        };
+      }
+
       function sendMouseDeltaDirect(dx, dy) {
         if (!started) return;
         var ix = Math.max(-32768, Math.min(32767, Math.trunc(dx))) | 0;
@@ -741,20 +795,6 @@
         } catch (e) {}
       }
 
-      function queueMouseDelta(dx, dy) {
-        if (!started) return;
-        if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
-        pendingDx += dx;
-        pendingDy += dy;
-        var ix = Math.trunc(pendingDx);
-        var iy = Math.trunc(pendingDy);
-        if (ix !== 0 || iy !== 0) {
-          pendingDx -= ix;
-          pendingDy -= iy;
-          sendMouseDeltaDirect(ix, iy);
-        }
-      }
-
       function sendRawInput(obj) {
         if (!started) return;
         obj.clientTs = performance.now();
@@ -772,15 +812,41 @@
         }
       }
 
+      var inputBufferSync = createInputBufferSync(
+        function (ev) {
+          if (ev.kind === 'mouse') {
+            sendMouseDeltaDirect(ev.dx, ev.dy);
+          } else if (ev.kind === 'raw') {
+            sendRawInput(ev.message);
+          }
+        },
+        INPUT_DELAY_MS,
+        5
+      );
+
+      function queueMouseDelta(dx, dy) {
+        if (!started) return;
+        if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+        pendingDx += dx;
+        pendingDy += dy;
+        var ix = Math.trunc(pendingDx);
+        var iy = Math.trunc(pendingDy);
+        if (ix !== 0 || iy !== 0) {
+          pendingDx -= ix;
+          pendingDy -= iy;
+          inputBufferSync.enqueue({ kind: 'mouse', dx: ix, dy: iy });
+        }
+      }
+
       function setKeyHeld(code, pressed) {
         if (!started) return;
         if (pressed) {
           if (heldKeys.has(code)) return;
           heldKeys.add(code);
-          sendRawInput({ type: 'keydown', code: code });
+          inputBufferSync.enqueue({ kind: 'raw', message: { type: 'keydown', code: code } });
         } else {
           if (!heldKeys.delete(code)) return;
-          sendRawInput({ type: 'keyup', code: code });
+          inputBufferSync.enqueue({ kind: 'raw', message: { type: 'keyup', code: code } });
         }
       }
 
@@ -789,10 +855,10 @@
         if (pressed) {
           if (heldButtons.has(button)) return;
           heldButtons.add(button);
-          sendRawInput({ type: 'mousedown', button: button });
+          inputBufferSync.enqueue({ kind: 'raw', message: { type: 'mousedown', button: button } });
         } else {
           if (!heldButtons.delete(button)) return;
-          sendRawInput({ type: 'mouseup', button: button });
+          inputBufferSync.enqueue({ kind: 'raw', message: { type: 'mouseup', button: button } });
         }
       }
 
@@ -801,19 +867,29 @@
         if (pressed) {
           if (heldPadButtons.has(name)) return;
           heldPadButtons.add(name);
-          sendRawInput({ type: 'gamepad_button', button: name, pressed: true });
+          inputBufferSync.enqueue({
+            kind: 'raw',
+            message: { type: 'gamepad_button', button: name, pressed: true }
+          });
         } else {
           if (!heldPadButtons.delete(name)) return;
-          sendRawInput({ type: 'gamepad_button', button: name, pressed: false });
+          inputBufferSync.enqueue({
+            kind: 'raw',
+            message: { type: 'gamepad_button', button: name, pressed: false }
+          });
         }
       }
 
       function sendStick(stick, x, y) {
         if (!started) return;
-        sendRawInput({ type: 'gamepad_stick', stick: stick, x: x, y: y });
+        inputBufferSync.enqueue({
+          kind: 'raw',
+          message: { type: 'gamepad_stick', stick: stick, x: x, y: y }
+        });
       }
 
       function releaseAll() {
+        inputBufferSync.clear();
         pendingDx = 0;
         pendingDy = 0;
         if (inputChannel && inputChannel.readyState === 'open') {
@@ -982,6 +1058,7 @@
           connectingWatchdogTimer = null;
         }
         controlConnecting = false;
+        inputBufferSync.clear();
         pendingQueue.length = 0;
 
         if (mouseChannel) {
