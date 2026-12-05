@@ -66,6 +66,7 @@ interface UseWebRTCStreamOptions {
   enabled: boolean;
   canControl: boolean;
   controlEnabled: boolean;
+  physicalGamepadEnabled?: boolean;
   telemetryEnabled?: boolean;
   videoRef: React.RefObject<HTMLVideoElement | null>;
   canvasRef?: React.RefObject<HTMLCanvasElement | null>;
@@ -126,12 +127,14 @@ export function useWebRTCStream({
   enabled,
   canControl,
   controlEnabled,
+  physicalGamepadEnabled = false,
   telemetryEnabled = false,
   videoRef,
   canvasRef,
 }: UseWebRTCStreamOptions) {
   const [videoPhase, setVideoPhase] = useState<VideoPhase>('idle');
   const [inputPhase, setInputPhase] = useState<InputPhase>('disconnected');
+  const [physicalGamepadCount, setPhysicalGamepadCount] = useState<number>(0);
   const [statusDetail, setStatusDetail] = useState<string>('Procurando sinal da transmissão...');
 
   const telemetryRef = useRef<PipelineTelemetry>({
@@ -202,6 +205,9 @@ export function useWebRTCStream({
         },
         onDiagnosticsChange: (patch) => {
           patchDiagnostics(patch);
+        },
+        onPhysicalGamepadConnectionChange: (count) => {
+          setPhysicalGamepadCount(count);
         },
         onTelemetryAck: (info) => {
           if (!telemetryEnabledRef.current) return;
@@ -430,7 +436,16 @@ export function useWebRTCStream({
       releaseAll();
       closeInputChannel();
     };
-  }, [enabled, canControl, controlEnabled, connectInputPeer, releaseAll, closeInputChannel]);
+  }, [enabled, canControl, controlEnabled, getInputClient, connectInputPeer, releaseAll, closeInputChannel]);
+
+  // Toggle physical Gamepad API polling independently so switching PC/Celular/DualSense preserves the UDP DataChannel
+  useEffect(() => {
+    if (enabled && canControl && controlEnabled) {
+      getInputClient().setPhysicalGamepadEnabled(Boolean(physicalGamepadEnabled));
+    } else {
+      inputClientRef.current?.setPhysicalGamepadEnabled(false);
+    }
+  }, [enabled, canControl, controlEnabled, physicalGamepadEnabled, getInputClient]);
 
   useEffect(() => {
     const videoEl = videoRef.current;
@@ -613,6 +628,7 @@ export function useWebRTCStream({
   return {
     videoPhase,
     inputPhase,
+    physicalGamepadCount,
     telemetryRef,
     controlDiagnosticsRef,
     statusDetail,

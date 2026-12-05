@@ -133,6 +133,7 @@ export interface InputDataChannelOptions {
   onDiagnosticsChange?: (patch: Partial<InputDiagnosticsSnapshot>) => void;
   onAck?: (ackSeq: number) => void;
   onTelemetryAck?: (info: InputTelemetryAckInfo) => void;
+  onPhysicalGamepadConnectionChange?: (connectedCount: number) => void;
 }
 
 // Global continuous input state & last server ACK tracker
@@ -208,6 +209,7 @@ export class InputDataChannel {
   private heldPhysicalPadButtons = new Set<string>();
   private virtualSticks = { leftX: 0, leftY: 0, rightX: 0, rightY: 0 };
   private physicalSticks = { leftX: 0, leftY: 0, rightX: 0, rightY: 0 };
+  private physicalGamepadEnabled = false;
   private readonly gamepadManager: GamepadManager;
 
   private queuedDeltaX = 0;
@@ -223,7 +225,32 @@ export class InputDataChannel {
       onStick: (stick, x, y) => {
         this.setStick(stick, x, y, 'physical');
       },
+      onConnectionChange: (count) => {
+        this.options.onPhysicalGamepadConnectionChange?.(count);
+      },
     });
+  }
+
+  setPhysicalGamepadEnabled(enabled: boolean): void {
+    const next = Boolean(enabled);
+    if (this.physicalGamepadEnabled === next) return;
+    this.physicalGamepadEnabled = next;
+    if (next) {
+      if (this.active) {
+        this.gamepadManager.start();
+      }
+    } else {
+      this.gamepadManager.stop();
+      this.heldPhysicalPadButtons.clear();
+      this.physicalSticks.leftX = 0;
+      this.physicalSticks.leftY = 0;
+      this.physicalSticks.rightX = 0;
+      this.physicalSticks.rightY = 0;
+      this.syncWorkerMasks();
+      this.setStick('left', this.virtualSticks.leftX, this.virtualSticks.leftY, 'virtual');
+      this.setStick('right', this.virtualSticks.rightX, this.virtualSticks.rightY, 'virtual');
+      this.options.onPhysicalGamepadConnectionChange?.(0);
+    }
   }
 
   getLastAckReceived(): number {
@@ -345,10 +372,11 @@ export class InputDataChannel {
     const ndy = Number(dy);
     if (!Number.isFinite(ndx) || !Number.isFinite(ndy)) return;
 
-    currentState.mouseX += ndx;
-    currentState.mouseY += ndy;
-
-    if (!this.worker) return;
+    if (!this.worker) {
+      currentState.mouseX += ndx;
+      currentState.mouseY += ndy;
+      return;
+    }
 
     this.queuedDeltaX += ndx;
     this.queuedDeltaY += ndy;
@@ -531,7 +559,9 @@ export class InputDataChannel {
 
   private startPollingLoop(): void {
     this.stopPollingLoop();
-    this.gamepadManager.start();
+    if (this.physicalGamepadEnabled) {
+      this.gamepadManager.start();
+    }
 
     if (typeof Worker !== 'undefined') {
       try {
@@ -549,7 +579,11 @@ export class InputDataChannel {
         worker.onerror = () => {
           if (this.worker !== worker) return;
           this.stopPollingLoop();
-          this.gamepadManager.start();
+          if (this.physicalGamepadEnabled) {
+            this.gamepadManager.start();
+          }
+          currentState.mouseX = 0;
+          currentState.mouseY = 0;
           this.fallbackTimer = window.setInterval(this.emitFallbackPacket, INPUT_POLL_INTERVAL_MS);
         };
 
@@ -566,6 +600,8 @@ export class InputDataChannel {
       }
     }
 
+    currentState.mouseX = 0;
+    currentState.mouseY = 0;
     this.fallbackTimer = window.setInterval(this.emitFallbackPacket, INPUT_POLL_INTERVAL_MS);
   }
 

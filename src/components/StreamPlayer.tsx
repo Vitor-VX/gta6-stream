@@ -39,7 +39,7 @@ interface StreamPlayerProps {
   adSettings?: AdSettings;
 }
 
-type InputMode = 'kbm' | 'mobile';
+type InputMode = 'kbm' | 'mobile' | 'dualsense';
 
 const ENV_MONETAG_ZONE_ID = (import.meta.env.VITE_MONETAG_ZONE_ID || '').trim();
 const ENV_MONETAG_SCRIPT_URL = (import.meta.env.VITE_MONETAG_SCRIPT_URL || '').trim();
@@ -177,6 +177,7 @@ export const StreamPlayer = memo(function StreamPlayer({
   const {
     videoPhase,
     inputPhase,
+    physicalGamepadCount,
     telemetryRef,
     controlDiagnosticsRef,
     statusDetail,
@@ -193,21 +194,25 @@ export const StreamPlayer = memo(function StreamPlayer({
     enabled: gateVerified && adCompleted,
     canControl,
     controlEnabled,
+    physicalGamepadEnabled: inputMode === 'dualsense',
     telemetryEnabled: showHud,
     videoRef,
     canvasRef,
   });
 
   useEffect(() => {
-    if (!canControl || !controlEnabled) {
+    if (!canControl || !controlEnabled || inputMode !== 'kbm') {
       lastClientPosRef.current = { x: null, y: null };
       if (document.pointerLockElement === focusLayerRef.current) {
         document.exitPointerLock();
       }
-    } else {
+    }
+    if (canControl && !controlEnabled) {
+      // keep explicit user toggle
+    } else if (canControl) {
       setControlEnabled(true);
     }
-  }, [canControl, controlEnabled]);
+  }, [canControl, controlEnabled, inputMode]);
 
   useEffect(() => {
     soundEngine.setMuted(muted);
@@ -491,11 +496,20 @@ export const StreamPlayer = memo(function StreamPlayer({
     }
   };
 
+  const waitingPhysicalGamepad =
+    adCompleted &&
+    canControl &&
+    controlEnabled &&
+    inputMode === 'dualsense' &&
+    physicalGamepadCount === 0;
+
   const showCenterHint =
     adCompleted &&
     canControl &&
     controlEnabled &&
-    ((inputMode === 'kbm' && !pointerLocked) || (inputMode === 'mobile' && !mobileHintDismissed));
+    ((inputMode === 'kbm' && !pointerLocked) ||
+      (inputMode === 'mobile' && !mobileHintDismissed) ||
+      waitingPhysicalGamepad);
 
   const dockDualSenseBelow = Boolean(
     canControl && controlEnabled && inputMode === 'mobile' && isPortrait && !isFullscreen
@@ -513,15 +527,17 @@ export const StreamPlayer = memo(function StreamPlayer({
         <div
           ref={focusLayerRef}
           className={`${styles.focusLayer} ${
-            !canControl || !controlEnabled ? styles.focusLayerWatchOnly : ''
+            !canControl || !controlEnabled || inputMode !== 'kbm' ? styles.focusLayerWatchOnly : ''
           }`}
         />
 
         {showCenterHint && (
           <div className={styles.centerHint}>
-            {inputMode === 'mobile'
-              ? 'Use os controles DualSense para jogar'
-              : 'Clique na tela para jogar · Esc solta o mouse'}
+            {waitingPhysicalGamepad
+              ? 'Aguardando controle DualSense / Xbox / PS4 · Conecte via USB ou Bluetooth e aperte qualquer botão'
+              : inputMode === 'mobile'
+                ? 'Use os controles na tela para jogar'
+                : 'Clique na tela para jogar · Esc solta o mouse'}
           </div>
         )}
 
@@ -778,6 +794,19 @@ export const StreamPlayer = memo(function StreamPlayer({
                   }}
                 >
                   <Smartphone size={13} />
+                  <span>Celular</span>
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.modeSwitchBtn} ${
+                    inputMode === 'dualsense' ? styles.modeSwitchBtnActive : ''
+                  }`}
+                  onClick={() => {
+                    releaseAll();
+                    setInputMode('dualsense');
+                  }}
+                >
+                  <Gamepad2 size={13} />
                   <span>DualSense</span>
                 </button>
               </div>

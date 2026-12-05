@@ -330,7 +330,7 @@
 
     .chooser-card {
       width: 100%;
-      max-width: 460px;
+      max-width: 640px;
       background: var(--bg-panel);
       border: 1px solid var(--border);
       padding: 22px;
@@ -354,11 +354,11 @@
 
     .chooser-actions {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(3, 1fr);
       gap: 10px;
     }
 
-    @media (max-width: 460px) {
+    @media (max-width: 640px) {
       .chooser-actions {
         grid-template-columns: 1fr;
       }
@@ -401,8 +401,8 @@
       <div class="brand-tag">LUDORA · AMBIENTE DIRETO SEM AUTH / SEM FILA</div>
       <h1 class="chooser-title">Como você vai controlar agora?</h1>
       <p class="chooser-sub">
-        Escolha entre PC (Mouse + Teclado com Pointer Lock) ou Mobile (DualSense na tela) para
-        abrir o vídeo WHEP, o canal WebRTC de controle e todas as métricas de latência.
+        Escolha entre PC (Mouse + Teclado), Celular (controle desenhado na tela) ou DualSense
+        (aguarda controle físico USB/Bluetooth) para iniciar o vídeo WHEP e o canal WebRTC.
       </p>
       <div class="chooser-actions">
         <button type="button" id="pickPcBtn" class="choice-btn">
@@ -410,8 +410,12 @@
           <span class="choice-desc">Clique na imagem para travar o mouse e jogar direto.</span>
         </button>
         <button type="button" id="pickMobileBtn" class="choice-btn">
-          <span class="choice-title">Mobile · DualSense</span>
-          <span class="choice-desc">Analógicos e botões virtuais direto no canvas touch.</span>
+          <span class="choice-title">Celular · Controle na Tela</span>
+          <span class="choice-desc">Desenha analógicos e botões virtuais direto no canvas touch.</span>
+        </button>
+        <button type="button" id="pickDualSenseBtn" class="choice-btn">
+          <span class="choice-title">DualSense · Controle Físico</span>
+          <span class="choice-desc">Aguarda conexão USB ou Bluetooth do controle antes de jogar.</span>
         </button>
       </div>
     </div>
@@ -431,7 +435,8 @@
       <div class="bar-group">
         <div class="mode-switch" role="group" aria-label="Modo de controle">
           <button type="button" id="modePcBtn" class="btn">PC</button>
-          <button type="button" id="modeMobileBtn" class="btn">DualSense</button>
+          <button type="button" id="modeMobileBtn" class="btn">Celular</button>
+          <button type="button" id="modeDualSenseBtn" class="btn">DualSense</button>
         </div>
 
         <button type="button" id="audioBtn" class="btn">Áudio: ON</button>
@@ -543,6 +548,7 @@
       var chooserScreen = document.getElementById('chooserScreen');
       var pickPcBtn = document.getElementById('pickPcBtn');
       var pickMobileBtn = document.getElementById('pickMobileBtn');
+      var pickDualSenseBtn = document.getElementById('pickDualSenseBtn');
       var appShell = document.getElementById('appShell');
       var stageWrap = document.getElementById('stageWrap');
       var canvasEl = document.getElementById('whepCanvas');
@@ -555,6 +561,7 @@
 
       var modePcBtn = document.getElementById('modePcBtn');
       var modeMobileBtn = document.getElementById('modeMobileBtn');
+      var modeDualSenseBtn = document.getElementById('modeDualSenseBtn');
       var audioBtn = document.getElementById('audioBtn');
       var telemetryBtn = document.getElementById('telemetryBtn');
       var fullscreenBtn = document.getElementById('fullscreenBtn');
@@ -587,6 +594,7 @@
       // Runtime state (no framework, direct mutable objects)
       var started = false;
       var inputMode = 'kbm';
+      var physicalGamepadCount = 0;
       var telemetryEnabled = true;
       var muted = false;
       var pseudoFullscreen = false;
@@ -901,7 +909,9 @@
 
       function startInputPolling() {
         stopInputPolling();
-        startPhysicalGamepadLoop();
+        if (inputMode === 'dualsense') {
+          startPhysicalGamepadLoop();
+        }
         if (typeof Worker !== 'undefined') {
           try {
             inputWorker = new Worker('/input-worker.js');
@@ -913,7 +923,9 @@
             };
             inputWorker.onerror = function () {
               stopInputPolling();
-              startPhysicalGamepadLoop();
+              if (inputMode === 'dualsense') startPhysicalGamepadLoop();
+              currentState.mouseX = 0;
+              currentState.mouseY = 0;
               inputFallbackTimer = setInterval(emitFallbackBinaryPacket, 8);
             };
             inputWorker.postMessage({ type: 'ack', ack: currentState.ack });
@@ -928,6 +940,8 @@
             inputWorker = null;
           }
         }
+        currentState.mouseX = 0;
+        currentState.mouseY = 0;
         inputFallbackTimer = setInterval(emitFallbackBinaryPacket, 8);
       }
 
@@ -947,12 +961,13 @@
       }
 
       function queueMouseDelta(dx, dy) {
-        if (!started) return;
+        if (!started || inputMode !== 'kbm') return;
         if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
-        currentState.mouseX += dx;
-        currentState.mouseY += dy;
         if (inputWorker) {
           inputWorker.postMessage({ type: 'mouse_delta', dx: dx, dy: dy });
+        } else {
+          currentState.mouseX += dx;
+          currentState.mouseY += dy;
         }
       }
 
@@ -980,6 +995,7 @@
 
       function setPadButton(name, pressed, source) {
         if (!name || (!started && pressed)) return;
+        if (source === 'physical' && pressed && inputMode !== 'dualsense') return;
         var targetSet = source === 'physical' ? heldPhysicalPadButtons : heldPadButtons;
         if (pressed) {
           if (targetSet.has(name)) return;
@@ -1102,7 +1118,10 @@
           var list = navigator.getGamepads();
           var res = [];
           for (var i = 0; i < list.length; i += 1) {
-            if (list[i] && list[i].connected) res.push(list[i]);
+            var gp = list[i];
+            if (gp && gp.connected && ((gp.axes ? gp.axes.length : 0) >= 2 || (gp.buttons ? gp.buttons.length : 0) >= 8)) {
+              res.push(gp);
+            }
           }
           return res;
         } catch (e) {
@@ -1111,12 +1130,16 @@
       }
 
       function pollPhysicalGamepads() {
-        if (!gpRunning) return;
+        if (!gpRunning || inputMode !== 'dualsense') return;
         if (document.hidden) {
           resetPhysicalGamepadState();
           return;
         }
         var pads = getActivePhysicalPads();
+        if (physicalGamepadCount !== pads.length) {
+          physicalGamepadCount = pads.length;
+          updateCenterHint(document.pointerLockElement === focusLayer);
+        }
         if (pads.length === 0) {
           if (gpFastTimer) {
             clearInterval(gpFastTimer);
@@ -1140,6 +1163,9 @@
         for (var p = 0; p < pads.length; p += 1) {
           var gp = pads[p];
           var btns = gp.buttons || [];
+          var axes = gp.axes || [];
+          if (axes.length < 2 && btns.length < 8) continue;
+
           for (var b = 0; b < btns.length; b += 1) {
             var name = GP_BUTTON_MAP[b];
             if (!name) continue;
@@ -1150,23 +1176,42 @@
             if (down) nextButtons.add(name);
           }
 
-          if (gp.mapping !== 'standard' && btns.length <= 12 && gp.axes) {
-            if (gp.axes.length >= 8) {
-              if ((gp.axes[6] || 0) < -0.5) nextButtons.add('DpadLeft');
-              if ((gp.axes[6] || 0) > 0.5) nextButtons.add('DpadRight');
-              if ((gp.axes[7] || 0) < -0.5) nextButtons.add('DpadUp');
-              if ((gp.axes[7] || 0) > 0.5) nextButtons.add('DpadDown');
+          if (gp.mapping !== 'standard' && btns.length <= 12) {
+            if (axes.length >= 8) {
+              if ((axes[6] || 0) < -0.5) nextButtons.add('DpadLeft');
+              if ((axes[6] || 0) > 0.5) nextButtons.add('DpadRight');
+              if ((axes[7] || 0) < -0.5) nextButtons.add('DpadUp');
+              if ((axes[7] || 0) > 0.5) nextButtons.add('DpadDown');
+            } else if (axes.length === 10 && Number.isFinite(axes[9])) {
+              var hat = axes[9];
+              if (hat <= 1.05) {
+                if (hat < -0.75 || hat > 0.85) nextButtons.add('DpadUp');
+                if (hat > -0.65 && hat < 0.05) nextButtons.add('DpadRight');
+                if (hat > -0.15 && hat < 0.5) nextButtons.add('DpadDown');
+                if (hat > 0.35 && hat <= 1.05) nextButtons.add('DpadLeft');
+              }
             }
           }
 
-          var left = shapePhysicalStick(gp.axes[0] || 0, gp.axes[1] || 0);
+          var left = shapePhysicalStick(axes[0] || 0, axes[1] || 0);
           var lMag = Math.hypot(left.x, left.y);
           if (lMag > bestLMag) {
             bestLMag = lMag;
             bestLX = left.x;
             bestLY = left.y;
           }
-          var right = shapePhysicalStick(gp.axes[2] || 0, gp.axes[3] || 0);
+
+          var rawRX = axes[2] || 0;
+          var rawRY = axes[3] || 0;
+          if (gp.mapping !== 'standard' && axes.length >= 6) {
+            var a2 = axes[2] || 0;
+            var a5 = axes[5] || 0;
+            if (a2 <= -0.9 && a5 <= -0.9) {
+              rawRX = axes[3] || 0;
+              rawRY = axes[4] || 0;
+            }
+          }
+          var right = shapePhysicalStick(rawRX, rawRY);
           var rMag = Math.hypot(right.x, right.y);
           if (rMag > bestRMag) {
             bestRMag = rMag;
@@ -1214,19 +1259,24 @@
       }
 
       function stopPhysicalGamepadLoop() {
-        if (!gpRunning) return;
-        gpRunning = false;
-        window.removeEventListener('gamepadconnected', onGamepadEvent);
-        window.removeEventListener('gamepaddisconnected', onGamepadEvent);
-        if (gpFastTimer) {
-          clearInterval(gpFastTimer);
-          gpFastTimer = null;
+        if (gpRunning) {
+          gpRunning = false;
+          window.removeEventListener('gamepadconnected', onGamepadEvent);
+          window.removeEventListener('gamepaddisconnected', onGamepadEvent);
+          if (gpFastTimer) {
+            clearInterval(gpFastTimer);
+            gpFastTimer = null;
+          }
+          if (gpDiscoveryTimer) {
+            clearInterval(gpDiscoveryTimer);
+            gpDiscoveryTimer = null;
+          }
+          resetPhysicalGamepadState();
         }
-        if (gpDiscoveryTimer) {
-          clearInterval(gpDiscoveryTimer);
-          gpDiscoveryTimer = null;
+        if (physicalGamepadCount !== 0) {
+          physicalGamepadCount = 0;
+          updateCenterHint(document.pointerLockElement === focusLayer);
         }
-        resetPhysicalGamepadState();
       }
 
       function releaseAll() {
@@ -2258,7 +2308,7 @@
       focusLayer.addEventListener(
         'touchstart',
         function (ev) {
-          if (!started) return;
+          if (!started || inputMode !== 'kbm') return;
           var t = ev.changedTouches[0];
           if (t) {
             activeTouchLookId = t.identifier;
@@ -2549,15 +2599,13 @@
       }
 
       function createPadController(canvas, isDocked) {
-        var supportsPointer = 'PointerEvent' in window;
         var ctx = canvas.getContext('2d');
         var layout = null;
         var rafDrawId = 0;
-        var pointerToBtn = new Map();
         var touchToBtn = new Map();
         var activeCounts = new Map();
-        var leftState = { pointerId: null, pointerType: 'touch', touchId: null, mouseActive: false, rawX: 0, rawY: 0, outX: 0, outY: 0 };
-        var rightState = { pointerId: null, pointerType: 'touch', touchId: null, mouseActive: false, rawX: 0, rawY: 0, outX: 0, outY: 0 };
+        var leftState = { touchId: null, mouseActive: false, rawX: 0, rawY: 0, outX: 0, outY: 0 };
+        var rightState = { touchId: null, mouseActive: false, rawX: 0, rawY: 0, outX: 0, outY: 0 };
         var activeMouseBtn = null;
         var lastTouchAt = 0;
 
@@ -2663,7 +2711,6 @@
 
         function resetStick(side) {
           var st = side === 'left' ? leftState : rightState;
-          st.pointerId = null;
           st.touchId = null;
           st.mouseActive = false;
           st.rawX = 0;
@@ -2696,29 +2743,7 @@
           }
         }
 
-        function releasePointer(pointerId) {
-          var entry = pointerToBtn.get(pointerId);
-          if (entry) {
-            pointerToBtn.delete(pointerId);
-            releaseBtn(entry.name);
-          }
-          if (leftState.pointerId === pointerId) resetStick('left');
-          if (rightState.pointerId === pointerId) resetStick('right');
-        }
-
-        function resetNonMousePointers() {
-          Array.from(pointerToBtn.entries()).forEach(function (pair) {
-            if (pair[1].pointerType !== 'mouse') {
-              pointerToBtn.delete(pair[0]);
-              releaseBtn(pair[1].name);
-            }
-          });
-          if (leftState.pointerId !== null && leftState.pointerType !== 'mouse') resetStick('left');
-          if (rightState.pointerId !== null && rightState.pointerType !== 'mouse') resetStick('right');
-        }
-
         function resetAllControls() {
-          pointerToBtn.clear();
           touchToBtn.clear();
           Array.from(activeCounts.keys()).forEach(function (padName) {
             activeCounts.delete(padName);
@@ -2747,9 +2772,6 @@
           if (rightState.touchId !== null && !liveIds.has(rightState.touchId)) {
             resetStick('right');
           }
-          if (touchesList.length === 0) {
-            resetNonMousePointers();
-          }
         }
 
         function localPt(cx, cy) {
@@ -2757,92 +2779,12 @@
           return { x: cx - r.left, y: cy - r.top };
         }
 
-        if (supportsPointer) {
-          canvas.addEventListener('pointerdown', function (e) {
-            if (!layout) return;
-            if (e.pointerType === 'mouse' && e.button !== 0) return;
-            if (e.pointerType !== 'mouse') {
-              lastTouchAt = performance.now();
-              videoEl.muted = false;
-              muted = false;
-              audioBtn.textContent = 'Áudio: ON';
-              videoEl.play().catch(function () {});
-            } else if (performance.now() - lastTouchAt < 900) {
-              return;
-            }
-            var pt = localPt(e.clientX, e.clientY);
-            var hit = hitTest(pt.x, pt.y);
-            if (!hit) return;
-            e.preventDefault();
-            try {
-              canvas.setPointerCapture(e.pointerId);
-            } catch (err) {}
-            if (hit.kind === 'btn') {
-              if (pointerToBtn.has(e.pointerId)) releasePointer(e.pointerId);
-              pointerToBtn.set(e.pointerId, { name: hit.name, pointerType: e.pointerType || 'touch' });
-              pressBtn(hit.name);
-            } else if (hit.kind === 'leftStick') {
-              leftState.pointerId = e.pointerId;
-              leftState.pointerType = e.pointerType || 'touch';
-              var nL = normStick(layout.leftStick, pt.x, pt.y);
-              leftState.rawX = nL.dx;
-              leftState.rawY = nL.dy;
-              emitStick('left', true);
-              scheduleDraw();
-            } else {
-              rightState.pointerId = e.pointerId;
-              rightState.pointerType = e.pointerType || 'touch';
-              var nR = normStick(layout.rightStick, pt.x, pt.y);
-              rightState.rawX = nR.dx;
-              rightState.rawY = nR.dy;
-              emitStick('right', true);
-              scheduleDraw();
-            }
-          });
-
-          canvas.addEventListener('pointermove', function (e) {
-            if (!layout) return;
-            if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) {
-              releasePointer(e.pointerId);
-              return;
-            }
-            if (leftState.pointerId === e.pointerId) {
-              var ptL = localPt(e.clientX, e.clientY);
-              var nL = normStick(layout.leftStick, ptL.x, ptL.y);
-              leftState.rawX = nL.dx;
-              leftState.rawY = nL.dy;
-              emitStick('left', false);
-              scheduleDraw();
-            } else if (rightState.pointerId === e.pointerId) {
-              var ptR = localPt(e.clientX, e.clientY);
-              var nR = normStick(layout.rightStick, ptR.x, ptR.y);
-              rightState.rawX = nR.dx;
-              rightState.rawY = nR.dy;
-              emitStick('right', false);
-              scheduleDraw();
-            }
-          });
-
-          function onPointerEnd(e) {
-            if (e.pointerType !== 'mouse') lastTouchAt = performance.now();
-            try {
-              if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
-            } catch (err) {}
-            releasePointer(e.pointerId);
-          }
-          canvas.addEventListener('pointerup', onPointerEnd);
-          canvas.addEventListener('pointercancel', onPointerEnd);
-          canvas.addEventListener('lostpointercapture', onPointerEnd);
-          window.addEventListener('pointerup', onPointerEnd, { passive: true });
-          window.addEventListener('pointercancel', onPointerEnd, { passive: true });
-        }
-
         canvas.addEventListener(
           'touchstart',
           function (e) {
             e.preventDefault();
             lastTouchAt = performance.now();
-            if (supportsPointer || !layout) return;
+            if (!layout) return;
             videoEl.muted = false;
             muted = false;
             audioBtn.textContent = 'Áudio: ON';
@@ -2880,7 +2822,7 @@
           function (e) {
             e.preventDefault();
             lastTouchAt = performance.now();
-            if (supportsPointer || !layout) return;
+            if (!layout) return;
             for (var i = 0; i < e.changedTouches.length; i += 1) {
               var t = e.changedTouches[i];
               if (leftState.touchId === t.identifier) {
@@ -2907,27 +2849,30 @@
         function onTouchEnd(e) {
           if (e.target === canvas) e.preventDefault();
           lastTouchAt = performance.now();
-          if (!supportsPointer) {
-            for (var i = 0; i < e.changedTouches.length; i += 1) {
-              var t = e.changedTouches[i];
-              var btnName = touchToBtn.get(t.identifier);
-              if (btnName) {
-                touchToBtn.delete(t.identifier);
-                releaseBtn(btnName);
-              }
-              if (leftState.touchId === t.identifier) resetStick('left');
-              if (rightState.touchId === t.identifier) resetStick('right');
+          for (var i = 0; i < e.changedTouches.length; i += 1) {
+            var t = e.changedTouches[i];
+            var btnName = touchToBtn.get(t.identifier);
+            if (btnName) {
+              touchToBtn.delete(t.identifier);
+              releaseBtn(btnName);
             }
+            if (leftState.touchId === t.identifier) resetStick('left');
+            if (rightState.touchId === t.identifier) resetStick('right');
           }
           reconcileActiveTouches(e.touches);
+          if (e.touches.length === 0) {
+            resetAllControls();
+          }
         }
         canvas.addEventListener('touchend', onTouchEnd, { passive: false });
         canvas.addEventListener('touchcancel', onTouchEnd, { passive: false });
         window.addEventListener('touchend', onTouchEnd, { passive: true });
         window.addEventListener('touchcancel', onTouchEnd, { passive: true });
+        canvas.addEventListener('pointercancel', resetAllControls, { passive: true });
+        canvas.addEventListener('lostpointercapture', resetAllControls, { passive: true });
 
         canvas.addEventListener('mousedown', function (e) {
-          if (supportsPointer || performance.now() - lastTouchAt < 900) return;
+          if (performance.now() - lastTouchAt < 900) return;
           if (e.button !== 0 || !layout) return;
           e.preventDefault();
           var pt = localPt(e.clientX, e.clientY);
@@ -2956,7 +2901,7 @@
         window.addEventListener(
           'mousemove',
           function (e) {
-            if (supportsPointer || performance.now() - lastTouchAt < 900 || !layout) return;
+            if (performance.now() - lastTouchAt < 900 || !layout) return;
             if (leftState.mouseActive) {
               var ptL = localPt(e.clientX, e.clientY);
               var nL = normStick(layout.leftStick, ptL.x, ptL.y);
@@ -3011,10 +2956,18 @@
       var dockPadCtrl = createPadController(padDockCanvas, true);
 
       function updateCenterHint(locked) {
-        if (!started || inputMode !== 'kbm' || locked) {
+        if (!started) {
           centerHint.classList.add('hidden');
-        } else {
+          return;
+        }
+        if (inputMode === 'kbm' && !locked) {
+          centerHint.textContent = 'Clique na imagem para capturar o mouse · Esc libera';
           centerHint.classList.remove('hidden');
+        } else if (inputMode === 'dualsense' && physicalGamepadCount === 0) {
+          centerHint.textContent = 'Aguardando controle DualSense / Xbox / PS4 · Conecte via USB ou Bluetooth e aperte qualquer botão';
+          centerHint.classList.remove('hidden');
+        } else {
+          centerHint.classList.add('hidden');
         }
       }
 
@@ -3025,6 +2978,7 @@
       function syncLayoutMode() {
         modePcBtn.classList.toggle('active', inputMode === 'kbm');
         modeMobileBtn.classList.toggle('active', inputMode === 'mobile');
+        modeDualSenseBtn.classList.toggle('active', inputMode === 'dualsense');
 
         var isPortrait = window.innerHeight > window.innerWidth;
         var isFs = getIsFullscreen();
@@ -3035,6 +2989,18 @@
 
         overlayPadCtrl.resetAllControls();
         dockPadCtrl.resetAllControls();
+
+        if (started && inputMode === 'dualsense') {
+          startPhysicalGamepadLoop();
+        } else {
+          stopPhysicalGamepadLoop();
+          heldPhysicalPadButtons.clear();
+          physicalSticks.leftX = 0;
+          physicalSticks.leftY = 0;
+          physicalSticks.rightX = 0;
+          physicalSticks.rightY = 0;
+          syncWorkerMasks();
+        }
 
         if (inputMode === 'mobile') {
           if (document.pointerLockElement === focusLayer) {
@@ -3047,6 +3013,15 @@
           padDockWrap.classList.toggle('hidden', !dockBelow);
           overlayPadCtrl.scheduleDraw();
           dockPadCtrl.scheduleDraw();
+        } else if (inputMode === 'dualsense') {
+          if (document.pointerLockElement === focusLayer) {
+            try {
+              document.exitPointerLock();
+            } catch (e) {}
+          }
+          focusLayer.classList.add('hidden');
+          padOverlayCanvas.classList.add('hidden');
+          padDockWrap.classList.add('hidden');
         } else {
           focusLayer.classList.remove('hidden');
           padOverlayCanvas.classList.add('hidden');
@@ -3077,6 +3052,10 @@
         startSession('mobile');
       });
 
+      pickDualSenseBtn.addEventListener('click', function () {
+        startSession('dualsense');
+      });
+
       modePcBtn.addEventListener('click', function () {
         releaseAll();
         inputMode = 'kbm';
@@ -3086,6 +3065,12 @@
       modeMobileBtn.addEventListener('click', function () {
         releaseAll();
         inputMode = 'mobile';
+        syncLayoutMode();
+      });
+
+      modeDualSenseBtn.addEventListener('click', function () {
+        releaseAll();
+        inputMode = 'dualsense';
         syncLayoutMode();
       });
 

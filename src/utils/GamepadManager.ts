@@ -82,7 +82,7 @@ export class GamepadManager {
       const active: Gamepad[] = [];
       for (let i = 0; i < list.length; i += 1) {
         const gp = list[i];
-        if (gp && gp.connected) {
+        if (gp && gp.connected && (gp.axes.length >= 2 || gp.buttons.length >= 8)) {
           active.push(gp);
         }
       }
@@ -142,6 +142,9 @@ export class GamepadManager {
 
     for (const gp of pads) {
       const buttons = gp.buttons;
+      // Ignore dummy/virtual HID devices (e.g. RGB keyboards/audio) without real gamepad controls
+      if (gp.axes.length < 2 && buttons.length < 8) continue;
+
       for (let idx = 0; idx < buttons.length; idx += 1) {
         const name = STANDARD_BUTTON_MAP[idx];
         if (!name) continue;
@@ -185,7 +188,18 @@ export class GamepadManager {
         bestLeftY = left.y;
       }
 
-      const right = shapeGamepadStick(gp.axes[2] ?? 0, gp.axes[3] ?? 0);
+      let rawRX = gp.axes[2] ?? 0;
+      let rawRY = gp.axes[3] ?? 0;
+      if (gp.mapping !== 'standard' && gp.axes.length >= 6) {
+        // On non-standard Linux/Android DS4/DualSense HID layouts, axes[2] & axes[5] are L2/R2 resting at -1.0
+        const a2 = gp.axes[2] ?? 0;
+        const a5 = gp.axes[5] ?? 0;
+        if (a2 <= -0.9 && a5 <= -0.9) {
+          rawRX = gp.axes[3] ?? 0;
+          rawRY = gp.axes[4] ?? 0;
+        }
+      }
+      const right = shapeGamepadStick(rawRX, rawRY);
       const rightMag = Math.hypot(right.x, right.y);
       if (rightMag > bestRightMag) {
         bestRightMag = rightMag;
