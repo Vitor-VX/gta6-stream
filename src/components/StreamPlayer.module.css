@@ -612,6 +612,18 @@
   flex-shrink: 0;
 }
 
+.qualitySpecTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-sky);
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
 .volumeSlider {
   width: 74px;
   accent-color: var(--accent-orange);

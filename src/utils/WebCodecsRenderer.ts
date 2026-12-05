@@ -1,7 +1,6 @@
 export type VideoRendererMode = 'webcodecs' | 'video';
 
 export interface WebCodecsRendererOptions {
-  maxHeight?: number;
   onModeChange?: (mode: VideoRendererMode, reason?: string) => void;
   onRenderDelayMs?: (delayMs: number) => void;
 }
@@ -35,37 +34,15 @@ export class WebCodecsRenderer {
   private workerStarted = false;
   private startWatchdogTimer: number | null = null;
   private mode: VideoRendererMode = 'video';
-  private maxHeight = 1080;
 
   private options: WebCodecsRendererOptions;
 
   constructor(options: WebCodecsRendererOptions = {}) {
     this.options = options;
-    if (typeof options.maxHeight === 'number' && options.maxHeight > 0) {
-      this.maxHeight = options.maxHeight;
-    }
   }
 
   getMode(): VideoRendererMode {
     return this.mode;
-  }
-
-  setMaxHeight(maxHeight: number): void {
-    const normalized = maxHeight > 0 ? maxHeight : 1080;
-    this.maxHeight = normalized;
-    if (this.videoEl) {
-      this.videoEl.dataset.quality = normalized <= 720 ? '720p' : '1080p';
-    }
-    if (this.canvasEl) {
-      this.canvasEl.dataset.quality = normalized <= 720 ? '720p' : '1080p';
-    }
-    if (this.worker) {
-      try {
-        this.worker.postMessage({ type: 'config', maxHeight: normalized });
-      } catch {
-        // ignore worker post errors
-      }
-    }
   }
 
   attachMediaStream(
@@ -186,13 +163,7 @@ export class WebCodecsRenderer {
 
       this.showCanvasHideVideo();
       this.setMode('webcodecs');
-      if (this.canvasEl) {
-        this.canvasEl.dataset.quality = this.maxHeight <= 720 ? '720p' : '1080p';
-      }
-      worker.postMessage(
-        { type: 'start', track: videoTrack, maxHeight: this.maxHeight },
-        [videoTrack as unknown as Transferable]
-      );
+      worker.postMessage({ type: 'start', track: videoTrack }, [videoTrack as unknown as Transferable]);
     } catch (err) {
       this.triggerFallbackFromClone(
         err instanceof Error ? err.message : 'Falha ao transferir MediaStreamTrack para Worker.'

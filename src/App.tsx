@@ -11,6 +11,7 @@ import {
   Ticket,
   Trophy,
   Users,
+  Wifi,
   X,
 } from 'lucide-react';
 import type { PublicUser } from '../shared/types';
@@ -25,7 +26,6 @@ import { formatCountdown, HeaderBar } from './components/HeaderBar';
 import { InteractionDeck } from './components/InteractionDeck';
 import { PriorityPassModal } from './components/PriorityPassModal';
 import { StreamPlayer } from './components/StreamPlayer';
-import { StreamQualityControl } from './components/StreamQualityControl';
 import {
   useStreamSocket,
   type ControlResetInfo,
@@ -42,7 +42,6 @@ import {
 } from './utils/api';
 import { navigateTo, useAppRoute } from './utils/router';
 import { soundEngine } from './utils/soundEngine';
-import { useStreamQuality } from './utils/streamQuality';
 
 export default function App() {
   const route = useAppRoute();
@@ -62,7 +61,6 @@ export default function App() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [mobileTab, setMobileTab] = useState<SidebarTab>('chat');
   const [turnAudioBlocked, setTurnAudioBlocked] = useState(false);
-  const [streamQuality, setStreamQuality] = useStreamQuality();
   const handleUnlockTurnAudio = useCallback(() => {
     setTurnAudioBlocked(false);
     void soundEngine.playTurnReadyCue();
@@ -481,12 +479,12 @@ export default function App() {
               </div>
             </div>
 
-            <StreamQualityControl
-              value={streamQuality}
-              onChange={setStreamQuality}
-              variant="bar"
-              label="Qualidade"
-            />
+            <div className={styles.quickRequirement}>
+              <Wifi size={13} />
+              <span>
+                Transmissão fixa em <strong>1080p Full HD</strong> · Requer internet boa e estável.
+              </span>
+            </div>
 
             <div className={styles.quickActionRow}>
               {isGraceForUser ? (

@@ -228,6 +228,19 @@
     color: #ff9eb2;
   }
 
+  .quickRequirement {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background-color: var(--bg-inset);
+    border: 1px solid var(--border-subtle);
+    font-size: 12px;
+    color: var(--text-secondary);
+    line-height: 1.35;
+  }
+
   .mobileTabBar {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));

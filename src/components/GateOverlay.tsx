@@ -9,6 +9,7 @@ import {
   MessageSquare,
   ShieldAlert,
   Ticket,
+  Wifi,
 } from 'lucide-react';
 import { TERMS_VERSION, type PublicUser } from '../../shared/types';
 import {
@@ -148,6 +149,14 @@ export function GateOverlay({ user, onVerified, onUserUpdated }: GateOverlayProp
                 <span>
                   <strong>Chat e Ranking ao Vivo:</strong> Converse com outros jogadores, acompanhe
                   FPS, Ping e suba no ranking da plataforma.
+                </span>
+              </div>
+              <div className={styles.ruleRow}>
+                <Wifi size={16} className={styles.ruleIconOrange} />
+                <span>
+                  <strong>Qualidade Full HD 1080p:</strong> A transmissão roda exclusivamente em
+                  1080p Full HD em tempo real. Recomendamos uma internet boa e estável (cabo ou
+                  Wi-Fi 5 GHz) para jogar sem travamentos.
                 </span>
               </div>
             </div>

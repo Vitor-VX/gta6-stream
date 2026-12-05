@@ -6,12 +6,11 @@ import {
   ShieldCheck,
   Ticket,
   Users,
+  Wifi,
 } from 'lucide-react';
 import type { PublicUser, ServerStateSnapshot } from '../../shared/types';
-import { useStreamQuality } from '../utils/streamQuality';
 import { formatCountdown } from './HeaderBar';
 import styles from './InteractionDeck.module.css';
-import { StreamQualityControl } from './StreamQualityControl';
 
 interface InteractionDeckProps {
   user: PublicUser | null;
@@ -49,7 +48,6 @@ export function InteractionDeck({
     Boolean(user) && session?.phase === 'playing' && session.activePlayerId === user?.id;
 
   const storedPasses = user?.passInventory || [];
-  const [streamQuality, setStreamQuality] = useStreamQuality();
 
   return (
     <section className={styles.deck} aria-label="Controle de fila e prioridade">
@@ -197,12 +195,13 @@ export function InteractionDeck({
           )}
         </div>
 
-        <StreamQualityControl
-          value={streamQuality}
-          onChange={setStreamQuality}
-          variant="card"
-          label="Qualidade do vídeo"
-        />
+        <div className={styles.connectionRequirement}>
+          <Wifi size={14} className={styles.requirementIcon} />
+          <span>
+            Transmissão em <strong>1080p Full HD</strong> · É necessário ter uma{' '}
+            <strong>internet boa e estável</strong> para jogar sem atrasos.
+          </span>
+        </div>
       </div>
     </section>
   );

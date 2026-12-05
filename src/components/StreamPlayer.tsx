@@ -16,13 +16,12 @@ import {
   Unplug,
   Volume2,
   VolumeX,
+  Wifi,
 } from 'lucide-react';
 import type { AdSettings, SessionPhase } from '../../shared/types';
 import { useWebRTCStream } from '../hooks/useWebRTCStream';
 import { soundEngine } from '../utils/soundEngine';
-import { useStreamQuality } from '../utils/streamQuality';
 import { MobileGamepad } from './MobileGamepad';
-import { StreamQualityControl } from './StreamQualityControl';
 import { ControlDiagBadge, LivePerfStrip, TelemetryPanel } from './TelemetryPanel';
 import { WhepVideoSurface } from './WhepVideoSurface';
 import styles from './StreamPlayer.module.css';
@@ -77,7 +76,6 @@ export const StreamPlayer = memo(function StreamPlayer({
   const [showHud, setShowHud] = useState(false);
   const [pointerLocked, setPointerLocked] = useState(false);
   const [mobileHintDismissed, setMobileHintDismissed] = useState(false);
-  const [streamQuality, setStreamQuality] = useStreamQuality();
 
   const [adCompleted, setAdCompleted] = useState(false);
 
@@ -133,7 +131,6 @@ export const StreamPlayer = memo(function StreamPlayer({
     controlEnabled,
     physicalGamepadEnabled: inputMode === 'dualsense',
     telemetryEnabled: showHud,
-    streamQuality,
     videoRef,
     canvasRef,
   });
@@ -673,12 +670,13 @@ export const StreamPlayer = memo(function StreamPlayer({
             <span>Telemetria</span>
           </button>
 
-          <StreamQualityControl
-            value={streamQuality}
-            onChange={setStreamQuality}
-            variant="bar"
-            label="Qualidade"
-          />
+          <span
+            className={styles.qualitySpecTag}
+            title="Transmissão fixa em 1080p Full HD · Requer internet boa e estável"
+          >
+            <Wifi size={12} />
+            <span>1080p Full HD</span>
+          </span>
         </div>
 
         <div className={styles.barGroup}>
