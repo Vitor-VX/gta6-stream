@@ -162,6 +162,7 @@ export class GamepadManager {
   private connectedIndices = new Set<number>();
   private detectedProfiles = new Map<string, PadAxisProfile>();
   private loggedProfiles = new Set<string>();
+  private selectedGamepadIndices = new Map<string, number>();
 
   private prevButtons = new Set<string>();
   private prevLeftX = 0;
@@ -196,23 +197,30 @@ export class GamepadManager {
 
       for (const group of byIdentity.values()) {
         if (group.length === 1) {
-          active.push(group[0]);
+          const pad = group[0];
+          const identity = `${pad.id}|${pad.mapping}|${pad.axes.length}|${pad.buttons.length}`;
+          this.selectedGamepadIndices.set(identity, pad.index);
+          active.push(pad);
           continue;
         }
 
-        // Some browser/driver combinations expose one DualSense twice: one
-        // entry is the live HID state and the other is a stale/virtual pad.
-        // Pick the entry with the strongest current input; merging them can
-        // combine unrelated buttons and make released controls stay held.
+        // Some browser/driver combinations expose one DualSense twice. Pick
+        // the most active entry once, then keep that index stable. Re-scoring
+        // every poll can switch between the live and stale entries mid-press.
         const score = (gp: Gamepad) => {
           let value = 0;
           for (const axis of gp.axes) value += Math.abs(axis);
           for (const button of gp.buttons) value += button.value;
           return value;
         };
-        active.push(group.reduce((best, candidate) =>
+        const identity = `${group[0].id}|${group[0].mapping}|${group[0].axes.length}|${group[0].buttons.length}`;
+        const selectedIndex = this.selectedGamepadIndices.get(identity);
+        const selected = group.find((pad) => pad.index === selectedIndex);
+        const winner = selected ?? group.reduce((best, candidate) =>
           score(candidate) > score(best) ? candidate : best
-        ));
+        );
+        this.selectedGamepadIndices.set(identity, winner.index);
+        active.push(winner);
       }
       return active;
     } catch {
@@ -243,6 +251,13 @@ export class GamepadManager {
       if (!activeKeys.has(cachedKey)) {
         this.detectedProfiles.delete(cachedKey);
       }
+    }
+
+    const activeIdentities = new Set(
+      pads.map((gp) => `${gp.id}|${gp.mapping}|${gp.axes.length}|${gp.buttons.length}`)
+    );
+    for (const identity of Array.from(this.selectedGamepadIndices.keys())) {
+      if (!activeIdentities.has(identity)) this.selectedGamepadIndices.delete(identity);
     }
 
     let changed = nextIndices.size !== this.connectedIndices.size;
@@ -555,6 +570,7 @@ export class GamepadManager {
     this.connectedIndices.clear();
     this.detectedProfiles.clear();
     this.loggedProfiles.clear();
+    this.selectedGamepadIndices.clear();
     this.resetState();
   }
 }
