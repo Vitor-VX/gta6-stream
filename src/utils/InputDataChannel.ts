@@ -6,10 +6,12 @@ import {
   normalizeIceServers,
   sendControlIceCandidate,
 } from './api';
+import { GamepadManager } from './GamepadManager';
 
 export const INPUT_POLL_INTERVAL_MS = 8; // 125Hz
 export const INPUT_PACKET_BYTES = 16;
 const RIGHT_STICK_LOOK_SENSITIVITY = 14;
+const STICK_DEADZONE = 0.08;
 const MAX_BUFFERED_AMOUNT_BYTES = 32768;
 
 // Byte 4 (keys uint8, bits 0..7): movimentação WASD + ações principais sem colisão
@@ -74,6 +76,7 @@ export const PAD_TO_BUTTON_BIT: Record<string, number> = {
   DpadRight: 8,
   Share: 10,
   Options: 11,
+  R3: 12,
 };
 
 export interface InputChannelGamepadState {
@@ -174,6 +177,13 @@ function clampInt8(value: number): number {
   return value | 0;
 }
 
+function sanitizeStickAxis(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  const clamped = Math.max(-1, Math.min(1, value));
+  if (Math.abs(clamped) < STICK_DEADZONE) return 0;
+  return clamped === 0 ? 0 : clamped;
+}
+
 export class InputDataChannel {
   private readonly options: InputDataChannelOptions;
   private pc: RTCPeerConnection | null = null;
@@ -195,6 +205,10 @@ export class InputDataChannel {
   private heldKeyCodes = new Set<string>();
   private heldMouseButtons = new Set<'left' | 'middle' | 'right'>();
   private heldPadButtons = new Set<string>();
+  private heldPhysicalPadButtons = new Set<string>();
+  private virtualSticks = { leftX: 0, leftY: 0, rightX: 0, rightY: 0 };
+  private physicalSticks = { leftX: 0, leftY: 0, rightX: 0, rightY: 0 };
+  private readonly gamepadManager: GamepadManager;
 
   private queuedDeltaX = 0;
   private queuedDeltaY = 0;
@@ -202,6 +216,14 @@ export class InputDataChannel {
 
   constructor(options: InputDataChannelOptions = {}) {
     this.options = options;
+    this.gamepadManager = new GamepadManager({
+      onPadButton: (buttonName, pressed) => {
+        this.setPadButton(buttonName, pressed, 'physical');
+      },
+      onStick: (stick, x, y) => {
+        this.setStick(stick, x, y, 'physical');
+      },
+    });
   }
 
   getLastAckReceived(): number {
@@ -264,6 +286,15 @@ export class InputDataChannel {
     }
 
     for (const padBtn of this.heldPadButtons) {
+      const kBit = PAD_TO_KEY_BIT[padBtn];
+      if (kBit !== undefined) keysMask |= 1 << kBit;
+      const mBit = PAD_TO_MOUSE_BIT[padBtn];
+      if (mBit !== undefined) mouseMask |= 1 << mBit;
+      const bBit = PAD_TO_BUTTON_BIT[padBtn];
+      if (bBit !== undefined) padMask |= 1 << bBit;
+    }
+
+    for (const padBtn of this.heldPhysicalPadButtons) {
       const kBit = PAD_TO_KEY_BIT[padBtn];
       if (kBit !== undefined) keysMask |= 1 << kBit;
       const mBit = PAD_TO_MOUSE_BIT[padBtn];
@@ -336,35 +367,88 @@ export class InputDataChannel {
     }
   }
 
-  setPadButton(buttonName: string, pressed: boolean): void {
-    if (!this.active || !buttonName) return;
+  setPadButton(
+    buttonName: string,
+    pressed: boolean,
+    source: 'virtual' | 'physical' = 'virtual'
+  ): void {
+    if (!buttonName) return;
+    if (!this.active && pressed) return;
+    const targetSet =
+      source === 'physical' ? this.heldPhysicalPadButtons : this.heldPadButtons;
     if (pressed) {
-      if (this.heldPadButtons.has(buttonName)) return;
-      this.heldPadButtons.add(buttonName);
+      if (targetSet.has(buttonName)) return;
+      targetSet.add(buttonName);
     } else {
-      if (!this.heldPadButtons.delete(buttonName)) return;
+      if (!targetSet.delete(buttonName)) return;
     }
     this.syncWorkerMasks();
   }
 
-  setStick(stick: 'left' | 'right', x: number, y: number): void {
-    if (!this.active) return;
-    const cx = Number.isFinite(x) ? Math.max(-1, Math.min(1, x)) : 0;
-    const cy = Number.isFinite(y) ? Math.max(-1, Math.min(1, y)) : 0;
+  setStick(
+    stick: 'left' | 'right',
+    x: number,
+    y: number,
+    source: 'virtual' | 'physical' = 'virtual'
+  ): void {
+    const cx = sanitizeStickAxis(x);
+    const cy = sanitizeStickAxis(y);
+    if (!this.active && (cx !== 0 || cy !== 0)) return;
+
+    const slot = source === 'physical' ? this.physicalSticks : this.virtualSticks;
     if (stick === 'right') {
-      currentState.gamepad.rightX = cx;
-      currentState.gamepad.rightY = cy;
+      slot.rightX = cx;
+      slot.rightY = cy;
     } else {
-      currentState.gamepad.leftX = cx;
-      currentState.gamepad.leftY = cy;
+      slot.leftX = cx;
+      slot.leftY = cy;
     }
-    this.worker?.postMessage({ type: 'stick', stick, x: cx, y: cy });
+
+    const physX = stick === 'right' ? this.physicalSticks.rightX : this.physicalSticks.leftX;
+    const physY = stick === 'right' ? this.physicalSticks.rightY : this.physicalSticks.leftY;
+    const virtX = stick === 'right' ? this.virtualSticks.rightX : this.virtualSticks.leftX;
+    const virtY = stick === 'right' ? this.virtualSticks.rightY : this.virtualSticks.leftY;
+
+    const physicalActive = physX !== 0 || physY !== 0;
+    const nextX = physicalActive ? physX : virtX;
+    const nextY = physicalActive ? physY : virtY;
+
+    const prevX = stick === 'right' ? currentState.gamepad.rightX : currentState.gamepad.leftX;
+    const prevY = stick === 'right' ? currentState.gamepad.rightY : currentState.gamepad.leftY;
+    const wasActive = prevX !== 0 || prevY !== 0;
+    const changed = nextX !== prevX || nextY !== prevY;
+
+    if (stick === 'right') {
+      currentState.gamepad.rightX = nextX;
+      currentState.gamepad.rightY = nextY;
+    } else {
+      currentState.gamepad.leftX = nextX;
+      currentState.gamepad.leftY = nextY;
+    }
+
+    if (this.worker) {
+      if (changed || (nextX === 0 && nextY === 0)) {
+        this.worker.postMessage({ type: 'stick', stick, x: nextX, y: nextY });
+      }
+    } else if (this.fallbackTimer !== null && wasActive && nextX === 0 && nextY === 0) {
+      this.emitFallbackPacket();
+    }
   }
 
   releaseAll(): void {
     this.heldKeyCodes.clear();
     this.heldMouseButtons.clear();
     this.heldPadButtons.clear();
+    this.heldPhysicalPadButtons.clear();
+    this.virtualSticks.leftX = 0;
+    this.virtualSticks.leftY = 0;
+    this.virtualSticks.rightX = 0;
+    this.virtualSticks.rightY = 0;
+    this.physicalSticks.leftX = 0;
+    this.physicalSticks.leftY = 0;
+    this.physicalSticks.rightX = 0;
+    this.physicalSticks.rightY = 0;
+    this.gamepadManager.resetState();
     this.queuedDeltaX = 0;
     this.queuedDeltaY = 0;
 
@@ -413,7 +497,7 @@ export class InputDataChannel {
   private emitFallbackPacket = (): void => {
     const rx = currentState.gamepad.rightX;
     const ry = currentState.gamepad.rightY;
-    if (Math.abs(rx) > 0.05 || Math.abs(ry) > 0.05) {
+    if (Math.abs(rx) >= STICK_DEADZONE || Math.abs(ry) >= STICK_DEADZONE) {
       currentState.mouseX += rx * RIGHT_STICK_LOOK_SENSITIVITY;
       currentState.mouseY += ry * RIGHT_STICK_LOOK_SENSITIVITY;
     }
@@ -447,6 +531,7 @@ export class InputDataChannel {
 
   private startPollingLoop(): void {
     this.stopPollingLoop();
+    this.gamepadManager.start();
 
     if (typeof Worker !== 'undefined') {
       try {
@@ -464,6 +549,7 @@ export class InputDataChannel {
         worker.onerror = () => {
           if (this.worker !== worker) return;
           this.stopPollingLoop();
+          this.gamepadManager.start();
           this.fallbackTimer = window.setInterval(this.emitFallbackPacket, INPUT_POLL_INTERVAL_MS);
         };
 
@@ -484,6 +570,7 @@ export class InputDataChannel {
   }
 
   private stopPollingLoop(): void {
+    this.gamepadManager.stop();
     if (this.worker) {
       try {
         this.worker.postMessage({ type: 'stop' });

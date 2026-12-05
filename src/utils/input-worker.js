@@ -3,6 +3,14 @@
 const POLL_INTERVAL_MS = 2;
 const PACKET_BYTES = 16;
 const RIGHT_STICK_LOOK_SENSITIVITY = 14;
+const STICK_DEADZONE = 0.08;
+
+function sanitizeAxis(value) {
+  if (!Number.isFinite(value)) return 0;
+  const clamped = Math.max(-1, Math.min(1, Number(value)));
+  if (Math.abs(clamped) < STICK_DEADZONE) return 0;
+  return clamped === 0 ? 0 : clamped;
+}
 
 const currentState = {
   seq: 0,
@@ -49,7 +57,7 @@ function resetActiveInputs() {
 function packAndEmit() {
   const rx = currentState.gamepad.rightX;
   const ry = currentState.gamepad.rightY;
-  if (Math.abs(rx) > 0.05 || Math.abs(ry) > 0.05) {
+  if (Math.abs(rx) >= STICK_DEADZONE || Math.abs(ry) >= STICK_DEADZONE) {
     currentState.mouseX += rx * RIGHT_STICK_LOOK_SENSITIVITY;
     currentState.mouseY += ry * RIGHT_STICK_LOOK_SENSITIVITY;
   }
@@ -129,8 +137,8 @@ self.onmessage = function (event) {
       break;
     }
     case 'stick': {
-      const x = Number.isFinite(msg.x) ? Math.max(-1, Math.min(1, Number(msg.x))) : 0;
-      const y = Number.isFinite(msg.y) ? Math.max(-1, Math.min(1, Number(msg.y))) : 0;
+      const x = sanitizeAxis(msg.x);
+      const y = sanitizeAxis(msg.y);
       const wasActive =
         msg.stick === 'right'
           ? currentState.gamepad.rightX !== 0 || currentState.gamepad.rightY !== 0

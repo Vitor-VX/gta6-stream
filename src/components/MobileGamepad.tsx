@@ -4,10 +4,11 @@ import styles from './MobileGamepad.module.css';
 const STICK_DEADZONE = 0.08;
 
 function shapeStickAxis(val: number): number {
-  if (Math.abs(val) < STICK_DEADZONE) return 0;
+  if (!Number.isFinite(val) || Math.abs(val) < STICK_DEADZONE) return 0;
   const sign = Math.sign(val);
   const norm = (Math.abs(val) - STICK_DEADZONE) / (1 - STICK_DEADZONE);
-  return sign * Math.pow(norm, 1.05);
+  const out = sign * Math.pow(norm, 1.05);
+  return out === 0 ? 0 : out;
 }
 
 interface RectButtonSpec {
@@ -471,6 +472,12 @@ export const MobileGamepad = memo(function MobileGamepad({
   propsRef.current = { dockBelow, isFullscreen, onPadButton, onStick, onFirstTouch };
 
   const redrawRef = useRef<(() => void) | null>(null);
+  const pointerHandlersRef = useRef<{
+    onPointerDown: (e: React.PointerEvent<HTMLCanvasElement>) => void;
+    onPointerMove: (e: React.PointerEvent<HTMLCanvasElement>) => void;
+    onPointerEnd: (e: React.PointerEvent<HTMLCanvasElement>) => void;
+    onTouchEnd: (e: React.TouchEvent<HTMLCanvasElement>) => void;
+  } | null>(null);
 
   useEffect(() => {
     redrawRef.current?.();
@@ -482,14 +489,34 @@ export const MobileGamepad = memo(function MobileGamepad({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const supportsPointer = typeof window !== 'undefined' && 'PointerEvent' in window;
     let layout: PadLayout | null = null;
     let rafDrawId = 0;
 
+    const pointerToBtn = new Map<number, { name: string; pointerType: string }>();
     const touchToBtn = new Map<number, string>();
     const activeBtnCounts = new Map<string, number>();
 
-    const leftState = { touchId: null as number | null, mouseActive: false, rawX: 0, rawY: 0, outX: 0, outY: 0 };
-    const rightState = { touchId: null as number | null, mouseActive: false, rawX: 0, rawY: 0, outX: 0, outY: 0 };
+    const leftState = {
+      pointerId: null as number | null,
+      pointerType: 'touch',
+      touchId: null as number | null,
+      mouseActive: false,
+      rawX: 0,
+      rawY: 0,
+      outX: 0,
+      outY: 0,
+    };
+    const rightState = {
+      pointerId: null as number | null,
+      pointerType: 'touch',
+      touchId: null as number | null,
+      mouseActive: false,
+      rawX: 0,
+      rawY: 0,
+      outX: 0,
+      outY: 0,
+    };
     let activeMouseBtn: string | null = null;
     let lastTouchAt = 0;
 
@@ -573,8 +600,10 @@ export const MobileGamepad = memo(function MobileGamepad({
 
     const emitStick = (side: 'left' | 'right', force = false) => {
       const st = side === 'left' ? leftState : rightState;
-      const sx = Number(shapeStickAxis(st.rawX).toFixed(3));
-      const sy = Number(shapeStickAxis(st.rawY).toFixed(3));
+      const shapedX = shapeStickAxis(st.rawX);
+      const shapedY = shapeStickAxis(st.rawY);
+      const sx = shapedX === 0 ? 0 : Number(shapedX.toFixed(3));
+      const sy = shapedY === 0 ? 0 : Number(shapedY.toFixed(3));
       const threshold = side === 'left' ? 0 : 0.003;
       const changed = Math.abs(sx - st.outX) > threshold || Math.abs(sy - st.outY) > threshold;
       const isZeroNow = sx === 0 && sy === 0 && (st.outX !== 0 || st.outY !== 0);
@@ -587,6 +616,7 @@ export const MobileGamepad = memo(function MobileGamepad({
 
     const resetStick = (side: 'left' | 'right') => {
       const st = side === 'left' ? leftState : rightState;
+      st.pointerId = null;
       st.touchId = null;
       st.mouseActive = false;
       st.rawX = 0;
@@ -624,7 +654,37 @@ export const MobileGamepad = memo(function MobileGamepad({
       return { x: clientX - rect.left, y: clientY - rect.top };
     };
 
+    const releasePointer = (pointerId: number) => {
+      const btnEntry = pointerToBtn.get(pointerId);
+      if (btnEntry) {
+        pointerToBtn.delete(pointerId);
+        releaseButton(btnEntry.name);
+      }
+      if (leftState.pointerId === pointerId) {
+        resetStick('left');
+      }
+      if (rightState.pointerId === pointerId) {
+        resetStick('right');
+      }
+    };
+
+    const resetNonMousePointers = () => {
+      for (const [pid, entry] of Array.from(pointerToBtn.entries())) {
+        if (entry.pointerType !== 'mouse') {
+          pointerToBtn.delete(pid);
+          releaseButton(entry.name);
+        }
+      }
+      if (leftState.pointerId !== null && leftState.pointerType !== 'mouse') {
+        resetStick('left');
+      }
+      if (rightState.pointerId !== null && rightState.pointerType !== 'mouse') {
+        resetStick('right');
+      }
+    };
+
     const resetAllControls = () => {
+      pointerToBtn.clear();
       touchToBtn.clear();
       for (const padName of Array.from(activeBtnCounts.keys())) {
         activeBtnCounts.delete(padName);
@@ -653,86 +713,196 @@ export const MobileGamepad = memo(function MobileGamepad({
       if (rightState.touchId !== null && !liveIds.has(rightState.touchId)) {
         resetStick('right');
       }
-    };
-
-    const handleTouchStart = (e: TouchEvent) => {
-      e.preventDefault();
-      lastTouchAt = performance.now();
-      if (!layout) return;
-      for (let i = 0; i < e.changedTouches.length; i += 1) {
-        const touch = e.changedTouches[i];
-        const pt = toLocalPoint(touch.clientX, touch.clientY);
-        const hit = hitTestControl(layout, pt.x, pt.y);
-        if (!hit) continue;
-        propsRef.current.onFirstTouch?.();
-        if (hit.kind === 'btn') {
-          touchToBtn.set(touch.identifier, hit.name);
-          pressButton(hit.name);
-        } else if (hit.kind === 'leftStick') {
-          leftState.touchId = touch.identifier;
-          const { dx, dy } = normalizeStickFromPoint(layout.leftStick, pt.x, pt.y);
-          leftState.rawX = dx;
-          leftState.rawY = dy;
-          emitStick('left', true);
-          scheduleDraw();
-        } else {
-          rightState.touchId = touch.identifier;
-          const { dx, dy } = normalizeStickFromPoint(layout.rightStick, pt.x, pt.y);
-          rightState.rawX = dx;
-          rightState.rawY = dy;
-          emitStick('right', true);
-          scheduleDraw();
-        }
+      if (touchesList.length === 0) {
+        resetNonMousePointers();
       }
     };
 
-    const handleTouchMove = (e: TouchEvent) => {
-      e.preventDefault();
-      lastTouchAt = performance.now();
-      if (!layout) return;
-      for (let i = 0; i < e.changedTouches.length; i += 1) {
-        const touch = e.changedTouches[i];
-        if (leftState.touchId === touch.identifier) {
-          const pt = toLocalPoint(touch.clientX, touch.clientY);
-          const { dx, dy } = normalizeStickFromPoint(layout.leftStick, pt.x, pt.y);
-          leftState.rawX = dx;
-          leftState.rawY = dy;
-          emitStick('left', false);
-          scheduleDraw();
-        } else if (rightState.touchId === touch.identifier) {
-          const pt = toLocalPoint(touch.clientX, touch.clientY);
-          const { dx, dy } = normalizeStickFromPoint(layout.rightStick, pt.x, pt.y);
-          rightState.rawX = dx;
-          rightState.rawY = dy;
-          emitStick('right', false);
-          scheduleDraw();
-        }
+    const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+      if (!supportsPointer || !layout) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.pointerType !== 'mouse') {
+        lastTouchAt = performance.now();
+      } else if (performance.now() - lastTouchAt < 900) {
+        return;
       }
-      reconcileActiveTouches(e.touches);
+
+      const pt = toLocalPoint(e.clientX, e.clientY);
+      const hit = hitTestControl(layout, pt.x, pt.y);
+      if (!hit) return;
+
+      e.preventDefault();
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore unsupported synthetic pointer capture
+      }
+      propsRef.current.onFirstTouch?.();
+
+      if (hit.kind === 'btn') {
+        if (pointerToBtn.has(e.pointerId)) {
+          releasePointer(e.pointerId);
+        }
+        pointerToBtn.set(e.pointerId, { name: hit.name, pointerType: e.pointerType || 'touch' });
+        pressButton(hit.name);
+      } else if (hit.kind === 'leftStick') {
+        leftState.pointerId = e.pointerId;
+        leftState.pointerType = e.pointerType || 'touch';
+        const { dx, dy } = normalizeStickFromPoint(layout.leftStick, pt.x, pt.y);
+        leftState.rawX = dx;
+        leftState.rawY = dy;
+        emitStick('left', true);
+        scheduleDraw();
+      } else {
+        rightState.pointerId = e.pointerId;
+        rightState.pointerType = e.pointerType || 'touch';
+        const { dx, dy } = normalizeStickFromPoint(layout.rightStick, pt.x, pt.y);
+        rightState.rawX = dx;
+        rightState.rawY = dy;
+        emitStick('right', true);
+        scheduleDraw();
+      }
     };
 
-    const handleTouchEnd = (e: TouchEvent) => {
-      if (e.target === canvas) e.preventDefault();
+    const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+      if (!supportsPointer || !layout) return;
+      if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) {
+        releasePointer(e.pointerId);
+        return;
+      }
+
+      if (leftState.pointerId === e.pointerId) {
+        const pt = toLocalPoint(e.clientX, e.clientY);
+        const { dx, dy } = normalizeStickFromPoint(layout.leftStick, pt.x, pt.y);
+        leftState.rawX = dx;
+        leftState.rawY = dy;
+        emitStick('left', false);
+        scheduleDraw();
+      } else if (rightState.pointerId === e.pointerId) {
+        const pt = toLocalPoint(e.clientX, e.clientY);
+        const { dx, dy } = normalizeStickFromPoint(layout.rightStick, pt.x, pt.y);
+        rightState.rawX = dx;
+        rightState.rawY = dy;
+        emitStick('right', false);
+        scheduleDraw();
+      }
+    };
+
+    const handlePointerEnd = (e: React.PointerEvent<HTMLCanvasElement>) => {
+      if (!supportsPointer) return;
+      if (e.pointerType !== 'mouse') {
+        lastTouchAt = performance.now();
+      }
+      try {
+        if (canvas.hasPointerCapture(e.pointerId)) {
+          canvas.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // ignore release error when capture already lost
+      }
+      releasePointer(e.pointerId);
+    };
+
+    const handleReactTouchEnd = (e: React.TouchEvent<HTMLCanvasElement>) => {
       lastTouchAt = performance.now();
-      for (let i = 0; i < e.changedTouches.length; i += 1) {
-        const touch = e.changedTouches[i];
-        const padName = touchToBtn.get(touch.identifier);
-        if (padName) {
-          touchToBtn.delete(touch.identifier);
-          releaseButton(padName);
+      if (!supportsPointer) {
+        for (let i = 0; i < e.changedTouches.length; i += 1) {
+          const touch = e.changedTouches[i];
+          const padName = touchToBtn.get(touch.identifier);
+          if (padName) {
+            touchToBtn.delete(touch.identifier);
+            releaseButton(padName);
+          }
+          if (leftState.touchId === touch.identifier) resetStick('left');
+          if (rightState.touchId === touch.identifier) resetStick('right');
         }
-        if (leftState.touchId === touch.identifier) {
-          resetStick('left');
+      }
+      reconcileActiveTouches(e.nativeEvent.touches);
+    };
+
+    pointerHandlersRef.current = {
+      onPointerDown: handlePointerDown,
+      onPointerMove: handlePointerMove,
+      onPointerEnd: handlePointerEnd,
+      onTouchEnd: handleReactTouchEnd,
+    };
+
+    const handleNativeTouchPrevent = (e: TouchEvent) => {
+      e.preventDefault();
+      lastTouchAt = performance.now();
+      if (supportsPointer || !layout) return;
+      if (e.type === 'touchstart') {
+        for (let i = 0; i < e.changedTouches.length; i += 1) {
+          const touch = e.changedTouches[i];
+          const pt = toLocalPoint(touch.clientX, touch.clientY);
+          const hit = hitTestControl(layout, pt.x, pt.y);
+          if (!hit) continue;
+          propsRef.current.onFirstTouch?.();
+          if (hit.kind === 'btn') {
+            touchToBtn.set(touch.identifier, hit.name);
+            pressButton(hit.name);
+          } else if (hit.kind === 'leftStick') {
+            leftState.touchId = touch.identifier;
+            const { dx, dy } = normalizeStickFromPoint(layout.leftStick, pt.x, pt.y);
+            leftState.rawX = dx;
+            leftState.rawY = dy;
+            emitStick('left', true);
+            scheduleDraw();
+          } else {
+            rightState.touchId = touch.identifier;
+            const { dx, dy } = normalizeStickFromPoint(layout.rightStick, pt.x, pt.y);
+            rightState.rawX = dx;
+            rightState.rawY = dy;
+            emitStick('right', true);
+            scheduleDraw();
+          }
         }
-        if (rightState.touchId === touch.identifier) {
-          resetStick('right');
+      } else if (e.type === 'touchmove') {
+        for (let i = 0; i < e.changedTouches.length; i += 1) {
+          const touch = e.changedTouches[i];
+          if (leftState.touchId === touch.identifier) {
+            const pt = toLocalPoint(touch.clientX, touch.clientY);
+            const { dx, dy } = normalizeStickFromPoint(layout.leftStick, pt.x, pt.y);
+            leftState.rawX = dx;
+            leftState.rawY = dy;
+            emitStick('left', false);
+            scheduleDraw();
+          } else if (rightState.touchId === touch.identifier) {
+            const pt = toLocalPoint(touch.clientX, touch.clientY);
+            const { dx, dy } = normalizeStickFromPoint(layout.rightStick, pt.x, pt.y);
+            rightState.rawX = dx;
+            rightState.rawY = dy;
+            emitStick('right', false);
+            scheduleDraw();
+          }
+        }
+        reconcileActiveTouches(e.touches);
+      }
+    };
+
+    const handleWindowPointerEnd = (e: PointerEvent) => {
+      releasePointer(e.pointerId);
+    };
+
+    const handleWindowTouchEnd = (e: TouchEvent) => {
+      lastTouchAt = performance.now();
+      if (!supportsPointer) {
+        for (let i = 0; i < e.changedTouches.length; i += 1) {
+          const touch = e.changedTouches[i];
+          const padName = touchToBtn.get(touch.identifier);
+          if (padName) {
+            touchToBtn.delete(touch.identifier);
+            releaseButton(padName);
+          }
+          if (leftState.touchId === touch.identifier) resetStick('left');
+          if (rightState.touchId === touch.identifier) resetStick('right');
         }
       }
       reconcileActiveTouches(e.touches);
     };
 
     const handleMouseDown = (e: MouseEvent) => {
-      if (performance.now() - lastTouchAt < 900) return;
+      if (supportsPointer || performance.now() - lastTouchAt < 900) return;
       if (e.button !== 0 || !layout) return;
       const pt = toLocalPoint(e.clientX, e.clientY);
       const hit = hitTestControl(layout, pt.x, pt.y);
@@ -759,8 +929,7 @@ export const MobileGamepad = memo(function MobileGamepad({
     };
 
     const handleWindowMouseMove = (e: MouseEvent) => {
-      if (performance.now() - lastTouchAt < 900) return;
-      if (!layout) return;
+      if (supportsPointer || performance.now() - lastTouchAt < 900 || !layout) return;
       if (leftState.mouseActive) {
         const pt = toLocalPoint(e.clientX, e.clientY);
         const { dx, dy } = normalizeStickFromPoint(layout.leftStick, pt.x, pt.y);
@@ -797,6 +966,10 @@ export const MobileGamepad = memo(function MobileGamepad({
       if (document.hidden) resetAllControls();
     };
 
+    const handleContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+    };
+
     const handleWheel = () => {};
 
     const ro = new ResizeObserver((entries) => {
@@ -810,36 +983,45 @@ export const MobileGamepad = memo(function MobileGamepad({
     ro.observe(canvas);
     scheduleDraw();
 
-    canvas.addEventListener('touchstart', handleTouchStart, { passive: false });
-    canvas.addEventListener('touchmove', handleTouchMove, { passive: false });
-    canvas.addEventListener('touchend', handleTouchEnd, { passive: false });
-    canvas.addEventListener('touchcancel', handleTouchEnd, { passive: false });
+    canvas.addEventListener('touchstart', handleNativeTouchPrevent, { passive: false });
+    canvas.addEventListener('touchmove', handleNativeTouchPrevent, { passive: false });
     canvas.addEventListener('mousedown', handleMouseDown);
+    canvas.addEventListener('contextmenu', handleContextMenu);
     canvas.addEventListener('wheel', handleWheel, { passive: true });
-    window.addEventListener('touchend', handleTouchEnd, { passive: true });
-    window.addEventListener('touchcancel', handleTouchEnd, { passive: true });
+    if (supportsPointer) {
+      window.addEventListener('pointerup', handleWindowPointerEnd, { passive: true });
+      window.addEventListener('pointercancel', handleWindowPointerEnd, { passive: true });
+    }
+    window.addEventListener('touchend', handleWindowTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', handleWindowTouchEnd, { passive: true });
     window.addEventListener('mousemove', handleWindowMouseMove, { passive: true });
     window.addEventListener('mouseup', handleWindowMouseUp);
     window.addEventListener('blur', handleBlur);
+    window.addEventListener('pagehide', handleBlur);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     document.addEventListener('fullscreenchange', resetAllControls);
 
     return () => {
       resetAllControls();
+      pointerHandlersRef.current = null;
       redrawRef.current = null;
       if (rafDrawId) window.cancelAnimationFrame(rafDrawId);
       ro.disconnect();
-      canvas.removeEventListener('touchstart', handleTouchStart);
-      canvas.removeEventListener('touchmove', handleTouchMove);
-      canvas.removeEventListener('touchend', handleTouchEnd);
-      canvas.removeEventListener('touchcancel', handleTouchEnd);
+      canvas.removeEventListener('touchstart', handleNativeTouchPrevent);
+      canvas.removeEventListener('touchmove', handleNativeTouchPrevent);
       canvas.removeEventListener('mousedown', handleMouseDown);
+      canvas.removeEventListener('contextmenu', handleContextMenu);
       canvas.removeEventListener('wheel', handleWheel);
-      window.removeEventListener('touchend', handleTouchEnd);
-      window.removeEventListener('touchcancel', handleTouchEnd);
+      if (supportsPointer) {
+        window.removeEventListener('pointerup', handleWindowPointerEnd);
+        window.removeEventListener('pointercancel', handleWindowPointerEnd);
+      }
+      window.removeEventListener('touchend', handleWindowTouchEnd);
+      window.removeEventListener('touchcancel', handleWindowTouchEnd);
       window.removeEventListener('mousemove', handleWindowMouseMove);
       window.removeEventListener('mouseup', handleWindowMouseUp);
       window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('pagehide', handleBlur);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       document.removeEventListener('fullscreenchange', resetAllControls);
     };
@@ -850,6 +1032,13 @@ export const MobileGamepad = memo(function MobileGamepad({
       ref={canvasRef}
       className={dockBelow ? styles.canvasDock : styles.canvasOverlay}
       aria-label="Controle virtual estilo DualSense PS5"
+      onPointerDown={(e) => pointerHandlersRef.current?.onPointerDown(e)}
+      onPointerMove={(e) => pointerHandlersRef.current?.onPointerMove(e)}
+      onPointerUp={(e) => pointerHandlersRef.current?.onPointerEnd(e)}
+      onPointerCancel={(e) => pointerHandlersRef.current?.onPointerEnd(e)}
+      onLostPointerCapture={(e) => pointerHandlersRef.current?.onPointerEnd(e)}
+      onTouchEnd={(e) => pointerHandlersRef.current?.onTouchEnd(e)}
+      onTouchCancel={(e) => pointerHandlersRef.current?.onTouchEnd(e)}
     />
   );
 });
