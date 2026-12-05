@@ -161,6 +161,9 @@ self.onmessage = function (event) {
     case 'ack':
       currentState.ack = Number(msg.ack || 0) & 0xffff;
       break;
+    case 'seq':
+      currentState.seq = Number(msg.seq || 0) & 0xffff;
+      break;
     case 'release_all':
       resetActiveInputs();
       if (pollTimer !== null) {

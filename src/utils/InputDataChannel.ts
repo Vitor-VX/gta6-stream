@@ -596,6 +596,8 @@ export class InputDataChannel {
         };
 
         worker.postMessage({ type: 'ack', ack: currentState.ack });
+        // Keep the 16-bit packet sequence monotonic when a polling worker is restarted.
+        worker.postMessage({ type: 'seq', seq: currentState.seq });
         worker.postMessage({ type: 'keys', keys: currentState.keys });
         worker.postMessage({ type: 'mouse_buttons', mouseButtons: currentState.mouseButtons });
         worker.postMessage({ type: 'pad_buttons', buttons: currentState.gamepad.buttons });
