@@ -123,7 +123,9 @@
   color: var(--text-primary);
   font-size: 12px;
   font-weight: 500;
-  white-space: nowrap;
+  max-width: min(92%, 440px);
+  text-align: center;
+  line-height: 1.4;
   pointer-events: none;
   transition: opacity var(--transition-fast);
 }

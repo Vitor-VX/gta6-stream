@@ -104,6 +104,7 @@
   background-color: var(--bg-inset);
   border: 1px solid var(--border-subtle);
   gap: 2px;
+  flex-shrink: 0;
 }
 
 .modeBtn {
@@ -202,6 +203,10 @@
   -webkit-touch-callout: none;
 }
 
+.focusLayerWatchOnly {
+  pointer-events: none;
+}
+
 .centerHint {
   position: absolute;
   left: 50%;
@@ -215,8 +220,142 @@
   color: var(--text-primary);
   font-size: 12px;
   font-weight: 600;
-  white-space: nowrap;
+  max-width: min(92%, 440px);
+  text-align: center;
+  line-height: 1.4;
   pointer-events: none;
+}
+
+.modeChooserOverlay,
+.waitGamepadOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  background-color: rgba(5, 5, 7, 0.88);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.modeChooserCard,
+.waitGamepadCard {
+  width: 100%;
+  max-width: 620px;
+  padding: 20px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.waitGamepadCard {
+  max-width: 440px;
+  align-items: center;
+  text-align: center;
+  border-color: var(--border-orange);
+}
+
+.modeChooserHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.modeChooserTitle,
+.waitGamepadTitle {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.modeChooserSub,
+.waitGamepadSub {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.modeChooserGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.modeChoiceCard {
+  padding: 14px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.modeChoiceCard:hover,
+.modeChoiceCard:active {
+  border-color: var(--accent-orange);
+  background-color: var(--accent-orange-dim);
+}
+
+.modeChoiceHead {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.modeChoiceDesc {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.waitGamepadIcon {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-sm);
+  background-color: var(--accent-orange-dim);
+  border: 1px solid var(--border-orange);
+  color: var(--accent-orange);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.waitGamepadActions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.waitAltBtn {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.waitAltBtn:hover {
+  border-color: var(--accent-orange);
 }
 
 .turnBanner {
@@ -375,6 +514,19 @@
     padding: 6px 8px;
     flex-wrap: wrap;
     gap: 6px;
+  }
+
+  .modeChooserGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .modeChooserCard {
+    padding: 14px;
+  }
+
+  .modeBtn {
+    padding: 0 7px;
+    font-size: 10px;
   }
 
   .hideMobile {

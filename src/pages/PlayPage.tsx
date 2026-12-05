@@ -3,6 +3,7 @@ import {
   Activity,
   ArrowLeft,
   Clock,
+  Gamepad2,
   Keyboard,
   LogOut,
   Maximize2,
@@ -29,7 +30,7 @@ interface PlayPageProps {
   onExitToLobby: (reasonNotice?: string) => void;
 }
 
-type InputMode = 'kbm' | 'mobile';
+type InputMode = 'kbm' | 'mobile' | 'dualsense';
 
 function formatTimerClock(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds));
@@ -67,6 +68,7 @@ export function PlayPage({
     }
     return 'kbm';
   });
+  const [modeChosen, setModeChosen] = useState(false);
   const [muted, setMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isPortrait, setIsPortrait] = useState(
@@ -82,6 +84,7 @@ export function PlayPage({
   const {
     videoPhase,
     inputPhase,
+    physicalGamepadCount,
     telemetryRef,
     controlDiagnosticsRef,
     closeInputChannel,
@@ -95,6 +98,7 @@ export function PlayPage({
     enabled: !endedMessage,
     canControl: !endedMessage,
     controlEnabled: !endedMessage,
+    physicalGamepadEnabled: !endedMessage && modeChosen && inputMode === 'dualsense',
     telemetryEnabled,
     videoRef,
     canvasRef,
@@ -354,7 +358,7 @@ export function PlayPage({
     };
 
     const handleTouchStart = (event: TouchEvent) => {
-      if (endedRef.current) return;
+      if (endedRef.current || inputModeRef.current !== 'kbm') return;
       const touch = event.changedTouches[0];
       if (touch) {
         lastTouchPosRef.current = { id: touch.identifier, x: touch.clientX, y: touch.clientY };
@@ -515,12 +519,36 @@ export function PlayPage({
     onExitToLobby('Você encerrou seu turno e voltou para a transmissão.');
   };
 
+  const selectInputMode = (nextMode: InputMode) => {
+    releaseAll();
+    if (nextMode !== 'kbm' && document.pointerLockElement) {
+      try {
+        document.exitPointerLock();
+      } catch {
+        void 0;
+      }
+    }
+    setShowTurnBanner(false);
+    if (videoRef.current) {
+      videoRef.current.muted = false;
+      setMuted(false);
+      void videoRef.current.play().catch(() => undefined);
+    }
+    setInputMode(nextMode);
+    setModeChosen(true);
+  };
+
   const dockDualSenseBelow = Boolean(
-    !endedMessage && inputMode === 'mobile' && isPortrait && !isFullscreen
+    !endedMessage && modeChosen && inputMode === 'mobile' && isPortrait && !isFullscreen
+  );
+
+  const waitingPhysicalGamepad = Boolean(
+    !endedMessage && modeChosen && inputMode === 'dualsense' && physicalGamepadCount === 0
   );
 
   const showCenterHint =
     !endedMessage &&
+    modeChosen &&
     ((inputMode === 'kbm' && !pointerLocked) || (inputMode === 'mobile' && !mobileHintDismissed));
 
   return (
@@ -551,32 +579,27 @@ export function PlayPage({
           <div className={styles.modeSwitch} role="group" aria-label="Modo de controle">
             <button
               type="button"
-              className={`${styles.modeBtn} ${inputMode === 'kbm' ? styles.modeBtnActive : ''}`}
-              onClick={() => {
-                releaseAll();
-                setInputMode('kbm');
-              }}
+              className={`${styles.modeBtn} ${modeChosen && inputMode === 'kbm' ? styles.modeBtnActive : ''}`}
+              onClick={() => selectInputMode('kbm')}
             >
               <Keyboard size={12} />
-              <span className={styles.hideMobile}>PC</span>
+              <span>PC</span>
             </button>
             <button
               type="button"
-              className={`${styles.modeBtn} ${inputMode === 'mobile' ? styles.modeBtnActive : ''}`}
-              onClick={() => {
-                releaseAll();
-                if (document.pointerLockElement) {
-                  try {
-                    document.exitPointerLock();
-                  } catch {
-                    void 0;
-                  }
-                }
-                setInputMode('mobile');
-              }}
+              className={`${styles.modeBtn} ${modeChosen && inputMode === 'mobile' ? styles.modeBtnActive : ''}`}
+              onClick={() => selectInputMode('mobile')}
             >
               <Smartphone size={12} />
-              <span className={styles.hideMobile}>DualSense</span>
+              <span>Celular</span>
+            </button>
+            <button
+              type="button"
+              className={`${styles.modeBtn} ${modeChosen && inputMode === 'dualsense' ? styles.modeBtnActive : ''}`}
+              onClick={() => selectInputMode('dualsense')}
+            >
+              <Gamepad2 size={12} />
+              <span>DualSense</span>
             </button>
           </div>
 
@@ -625,9 +648,14 @@ export function PlayPage({
       <div className={styles.stageWrap}>
         <WhepVideoSurface videoRef={videoRef} canvasRef={canvasRef} className={styles.videoEl} />
 
-        <div ref={focusLayerRef} className={styles.focusLayer} />
+        <div
+          ref={focusLayerRef}
+          className={`${styles.focusLayer} ${
+            !modeChosen || inputMode !== 'kbm' ? styles.focusLayerWatchOnly : ''
+          }`}
+        />
 
-        {showTurnBanner && !endedMessage && (
+        {showTurnBanner && !endedMessage && modeChosen && (
           <div className={styles.turnBanner} role="status">
             <span>Sua vez começou · Controle ativo para {user.username}</span>
           </div>
@@ -636,8 +664,97 @@ export function PlayPage({
         {showCenterHint && (
           <div className={styles.centerHint}>
             {inputMode === 'mobile'
-              ? 'Use os controles DualSense para jogar'
+              ? 'Use os controles na tela para jogar'
               : 'Clique na tela para capturar o mouse · Esc libera'}
+          </div>
+        )}
+
+        {!endedMessage && !modeChosen && (
+          <div className={styles.modeChooserOverlay} role="dialog" aria-modal="true" aria-label="Escolher modo de controle">
+            <div className={styles.modeChooserCard}>
+              <div className={styles.modeChooserHeader}>
+                <h2 className={styles.modeChooserTitle}>Como você vai jogar?</h2>
+                <p className={styles.modeChooserSub}>
+                  Escolha seu modo de entrada agora. Você pode trocar a qualquer momento na barra acima.
+                </p>
+              </div>
+              <div className={styles.modeChooserGrid}>
+                <button
+                  type="button"
+                  className={styles.modeChoiceCard}
+                  onClick={() => selectInputMode('kbm')}
+                >
+                  <span className={styles.modeChoiceHead}>
+                    <Keyboard size={15} />
+                    <span>PC</span>
+                  </span>
+                  <span className={styles.modeChoiceDesc}>
+                    Mouse e teclado normais com Pointer Lock na tela.
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className={styles.modeChoiceCard}
+                  onClick={() => selectInputMode('mobile')}
+                >
+                  <span className={styles.modeChoiceHead}>
+                    <Smartphone size={15} />
+                    <span>Celular</span>
+                  </span>
+                  <span className={styles.modeChoiceDesc}>
+                    Desenha analógicos e botões virtuais direto na tela touch.
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className={styles.modeChoiceCard}
+                  onClick={() => selectInputMode('dualsense')}
+                >
+                  <span className={styles.modeChoiceHead}>
+                    <Gamepad2 size={15} />
+                    <span>DualSense</span>
+                  </span>
+                  <span className={styles.modeChoiceDesc}>
+                    Aguarda você conectar o controle físico via USB ou Bluetooth para jogar.
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {waitingPhysicalGamepad && (
+          <div className={styles.waitGamepadOverlay} role="status">
+            <div className={styles.waitGamepadCard}>
+              <div className={styles.waitGamepadIcon}>
+                <Gamepad2 size={22} />
+              </div>
+              <h2 className={styles.waitGamepadTitle}>Aguardando controle DualSense</h2>
+              <p className={styles.waitGamepadSub}>
+                Conecte seu DualSense, DualShock 4 ou Xbox via cabo USB ou Bluetooth no aparelho e
+                aperte qualquer botão (X, A, Start...) para liberar o jogo.
+              </p>
+              <div className={styles.waitGamepadActions}>
+                <button
+                  type="button"
+                  className={styles.waitAltBtn}
+                  onClick={() => selectInputMode('mobile')}
+                >
+                  <Smartphone size={13} />
+                  <span>Usar controle na tela (Celular)</span>
+                </button>
+                <button
+                  type="button"
+                  className={styles.waitAltBtn}
+                  onClick={() => selectInputMode('kbm')}
+                >
+                  <Keyboard size={13} />
+                  <span>Usar PC</span>
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
@@ -661,7 +778,7 @@ export function PlayPage({
             </div>
           )}
 
-        {!endedMessage && inputMode === 'mobile' && !dockDualSenseBelow && (
+        {!endedMessage && modeChosen && inputMode === 'mobile' && !dockDualSenseBelow && (
           <MobileGamepad
             dockBelow={false}
             isFullscreen={isFullscreen}
