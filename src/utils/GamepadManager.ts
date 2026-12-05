@@ -182,13 +182,37 @@ export class GamepadManager {
     try {
       const list = navigator.getGamepads();
       const active: Gamepad[] = [];
-      const seenDevices = new Set<string>();
+      const byIdentity = new Map<string, Gamepad[]>();
       for (let i = 0; i < list.length; i += 1) {
         const gp = list[i];
         // Real controllers (DualSense, DS4, Xbox) expose both >=2 axes and >=8 buttons
         if (gp && gp.connected && gp.axes.length >= 2 && gp.buttons.length >= 8) {
-          active.push(gp);
+          const identity = `${gp.id}|${gp.mapping}|${gp.axes.length}|${gp.buttons.length}`;
+          const group = byIdentity.get(identity) ?? [];
+          group.push(gp);
+          byIdentity.set(identity, group);
         }
+      }
+
+      for (const group of byIdentity.values()) {
+        if (group.length === 1) {
+          active.push(group[0]);
+          continue;
+        }
+
+        // Some browser/driver combinations expose one DualSense twice: one
+        // entry is the live HID state and the other is a stale/virtual pad.
+        // Pick the entry with the strongest current input; merging them can
+        // combine unrelated buttons and make released controls stay held.
+        const score = (gp: Gamepad) => {
+          let value = 0;
+          for (const axis of gp.axes) value += Math.abs(axis);
+          for (const button of gp.buttons) value += button.value;
+          return value;
+        };
+        active.push(group.reduce((best, candidate) =>
+          score(candidate) > score(best) ? candidate : best
+        ));
       }
       return active;
     } catch {
