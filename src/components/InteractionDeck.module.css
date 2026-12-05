@@ -2,17 +2,17 @@
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  padding: 14px 16px;
+  padding: 16px 18px;
   display: grid;
   grid-template-columns: 1.15fr 1fr;
   gap: 18px;
-  align-items: center;
+  align-items: start;
 }
 
 .infoColumn {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
 }
 
@@ -20,14 +20,29 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.deckTitleGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .deckTitle {
   font-family: var(--font-display);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 700;
+  letter-spacing: -0.015em;
   color: var(--text-primary);
+}
+
+.freeSessionBadge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-green);
 }
 
 .queuePositionTag {
@@ -39,16 +54,16 @@
 }
 
 .queueDesc {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-secondary);
-  line-height: 1.48;
+  line-height: 1.5;
 }
 
 .passInventoryStrip {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 5px 10px;
+  padding: 6px 10px;
   border-radius: var(--radius-sm);
   background-color: var(--accent-gold-dim);
   border: 1px solid var(--border-gold);
@@ -76,6 +91,7 @@
   background-color: var(--accent-gold-dim);
   border: 1px solid var(--border-gold);
   color: var(--accent-gold);
+  font-family: var(--font-display);
   font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
@@ -84,7 +100,7 @@
 .actionsColumn {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
 }
 
 .actionRow {
@@ -94,12 +110,13 @@
 }
 
 .btnPrimaryOrange {
-  height: 40px;
+  height: 42px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
   background-color: var(--accent-orange);
-  color: #070709;
-  font-size: 12px;
+  color: #07080b;
+  font-family: var(--font-display);
+  font-size: 13px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -114,12 +131,13 @@
 }
 
 .btnPrimaryGold {
-  height: 40px;
+  height: 42px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
   background-color: var(--accent-gold);
-  color: #070709;
-  font-size: 12px;
+  color: #07080b;
+  font-family: var(--font-display);
+  font-size: 13px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -134,12 +152,13 @@
 }
 
 .btnPrimaryGreen {
-  height: 42px;
+  height: 44px;
   padding: 0 14px;
   border-radius: var(--radius-sm);
   background-color: var(--accent-green);
   color: #03150b;
-  font-size: 13px;
+  font-family: var(--font-display);
+  font-size: 14px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -154,13 +173,14 @@
 }
 
 .btnSecondary {
-  height: 40px;
+  height: 42px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
   background-color: var(--bg-elevated);
   border: 1px solid var(--border-strong);
   color: var(--text-primary);
-  font-size: 12px;
+  font-family: var(--font-display);
+  font-size: 13px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -176,12 +196,13 @@
 }
 
 .btnExtend {
-  height: 36px;
+  height: 38px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
   background-color: var(--accent-green-dim);
   border: 1px solid var(--border-green);
   color: var(--accent-green);
+  font-family: var(--font-display);
   font-size: 12px;
   font-weight: 600;
   display: inline-flex;
@@ -197,12 +218,13 @@
 }
 
 .btnLeave {
-  height: 36px;
+  height: 38px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
   background-color: var(--accent-red-dim);
   border: 1px solid var(--border-red);
   color: #ff9eb2;
+  font-family: var(--font-display);
   font-size: 12px;
   font-weight: 600;
   display: inline-flex;
@@ -212,10 +234,10 @@
   white-space: nowrap;
 }
 
-@media (max-width: 1080px) {
+@media (max-width: 1120px) {
   .deck {
     grid-template-columns: 1fr;
-    gap: 12px;
+    gap: 14px;
   }
 }
 
@@ -223,5 +245,9 @@
   .deck {
     padding: 12px;
     border-radius: var(--radius-md);
+  }
+
+  .actionRow {
+    grid-template-columns: 1fr;
   }
 }

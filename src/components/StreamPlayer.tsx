@@ -20,7 +20,9 @@ import {
 import type { AdSettings, SessionPhase } from '../../shared/types';
 import { useWebRTCStream } from '../hooks/useWebRTCStream';
 import { soundEngine } from '../utils/soundEngine';
+import { useStreamQuality } from '../utils/streamQuality';
 import { MobileGamepad } from './MobileGamepad';
+import { StreamQualityControl } from './StreamQualityControl';
 import { ControlDiagBadge, LivePerfStrip, TelemetryPanel } from './TelemetryPanel';
 import { WhepVideoSurface } from './WhepVideoSurface';
 import styles from './StreamPlayer.module.css';
@@ -75,6 +77,7 @@ export const StreamPlayer = memo(function StreamPlayer({
   const [showHud, setShowHud] = useState(false);
   const [pointerLocked, setPointerLocked] = useState(false);
   const [mobileHintDismissed, setMobileHintDismissed] = useState(false);
+  const [streamQuality, setStreamQuality] = useStreamQuality();
 
   const [adCompleted, setAdCompleted] = useState(false);
 
@@ -130,6 +133,7 @@ export const StreamPlayer = memo(function StreamPlayer({
     controlEnabled,
     physicalGamepadEnabled: inputMode === 'dualsense',
     telemetryEnabled: showHud,
+    streamQuality,
     videoRef,
     canvasRef,
   });
@@ -668,6 +672,13 @@ export const StreamPlayer = memo(function StreamPlayer({
             <Activity size={14} />
             <span>Telemetria</span>
           </button>
+
+          <StreamQualityControl
+            value={streamQuality}
+            onChange={setStreamQuality}
+            variant="bar"
+            label="Qualidade"
+          />
         </div>
 
         <div className={styles.barGroup}>

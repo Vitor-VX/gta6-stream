@@ -15,18 +15,19 @@
   border-bottom: 1px solid var(--border-subtle);
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px 14px;
+  gap: 11px 14px;
 }
 
 .statCell {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
 }
 
 .statLabel {
   font-size: 11px;
+  font-weight: 500;
   color: var(--text-muted);
   display: inline-flex;
   align-items: center;
@@ -34,6 +35,7 @@
 }
 
 .statValue {
+  font-family: var(--font-display);
   font-size: 13px;
   font-weight: 600;
   color: var(--text-primary);
@@ -67,8 +69,9 @@
 }
 
 .tabBtn {
-  height: 34px;
+  height: 36px;
   border-radius: var(--radius-sm);
+  font-family: var(--font-display);
   font-size: 12px;
   font-weight: 600;
   color: var(--text-secondary);
@@ -120,7 +123,7 @@
 
 .chatLine {
   font-size: 13px;
-  line-height: 1.48;
+  line-height: 1.5;
   color: var(--text-secondary);
   word-break: break-word;
 }
@@ -143,6 +146,7 @@
   background-color: var(--accent-gold-dim);
   border: 1px solid var(--border-gold);
   color: var(--accent-gold);
+  font-family: var(--font-display);
   font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
@@ -150,6 +154,7 @@
 }
 
 .chatAuthor {
+  font-family: var(--font-display);
   color: var(--accent-orange);
   font-weight: 700;
   margin-right: 6px;
@@ -177,8 +182,8 @@
 .textInput {
   flex: 1;
   min-width: 0;
-  height: 36px;
-  padding: 0 11px;
+  height: 40px;
+  padding: 0 12px;
   border-radius: var(--radius-sm);
   background-color: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
@@ -192,11 +197,12 @@
 }
 
 .sendBtn {
-  height: 36px;
+  height: 40px;
   padding: 0 14px;
   border-radius: var(--radius-sm);
   background-color: var(--accent-orange);
-  color: #070709;
+  color: #07080b;
+  font-family: var(--font-display);
   font-size: 12px;
   font-weight: 700;
   display: inline-flex;
@@ -246,6 +252,7 @@
 }
 
 .rowTitle {
+  font-family: var(--font-display);
   font-size: 13px;
   font-weight: 600;
   color: var(--text-primary);
@@ -270,8 +277,8 @@
 
 @media (max-width: 1023px) {
   .sidebar {
-    min-height: 340px;
-    height: 410px;
+    min-height: 360px;
+    height: 430px;
     border-radius: var(--radius-md);
   }
 

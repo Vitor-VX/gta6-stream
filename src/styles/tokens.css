@@ -1,53 +1,52 @@
 :root {
-  /* Typography */
-  --font-display: 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: 'Roboto', monospace;
+  /* Intentional 2+1 Typography Pairing (Outfit display + Plus Jakarta Sans UI + JetBrains Mono telemetry) */
+  --font-display: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-  /* Ludora High-Contrast Deep Dark Surfaces (Zero purple, zero washed-out blue-gray) */
-  --bg-canvas: #070709;
-  --bg-surface: #0f0f13;
-  --bg-elevated: #17171d;
-  --bg-inset: #0a0a0d;
-  --bg-overlay: rgba(5, 5, 8, 0.9);
+  /* Ludora High-Contrast Broadcast Studio Surfaces */
+  --bg-canvas: #07080b;
+  --bg-surface: #101218;
+  --bg-elevated: #171a22;
+  --bg-inset: #0a0b0f;
+  --bg-overlay: rgba(5, 6, 9, 0.9);
 
-  /* Crisp Borders */
-  --border-subtle: #272730;
-  --border-strong: #3c3c48;
-  --border-orange: rgba(255, 77, 0, 0.58);
-  --border-gold: rgba(255, 199, 0, 0.56);
-  --border-green: rgba(0, 245, 122, 0.54);
-  --border-red: rgba(255, 30, 77, 0.56);
+  /* Crisp 1px Structural Hairlines */
+  --border-subtle: #232631;
+  --border-strong: #373c4c;
+  --border-orange: rgba(255, 77, 0, 0.56);
+  --border-gold: rgba(255, 199, 0, 0.54);
+  --border-green: rgba(0, 245, 122, 0.52);
+  --border-red: rgba(255, 30, 77, 0.54);
 
   /* Neutral Text Hierarchy */
-  --text-primary: #fafafa;
-  --text-secondary: #b4b4c0;
-  --text-muted: #7e7e8c;
+  --text-primary: #f8f9fc;
+  --text-secondary: #b7bccb;
+  --text-muted: #7f8699;
 
-  /* Ludora Strong Vivid Accents (Zero Purple) */
+  /* Vivid Functional Accents */
   --accent-orange: #ff4d00;
-  --accent-orange-hover: #ff6b2b;
-  --accent-orange-dim: rgba(255, 77, 0, 0.18);
+  --accent-orange-hover: #ff6a28;
+  --accent-orange-dim: rgba(255, 77, 0, 0.16);
 
   --accent-gold: #ffc700;
   --accent-gold-hover: #ffd644;
-  --accent-gold-dim: rgba(255, 199, 0, 0.17);
+  --accent-gold-dim: rgba(255, 199, 0, 0.16);
 
   --accent-green: #00f57a;
-  --accent-green-hover: #38ff99;
-  --accent-green-dim: rgba(0, 245, 122, 0.16);
+  --accent-green-hover: #3bff9c;
+  --accent-green-dim: rgba(0, 245, 122, 0.15);
 
-  --accent-red: #ff1e4d;
-  --accent-red-dim: rgba(255, 30, 77, 0.18);
+  --accent-red: #ff2957;
+  --accent-red-dim: rgba(255, 41, 87, 0.17);
 
-  /* Vivid Sky-Cyan for Cross / Signal Contrast */
   --accent-sky: #00d2ff;
   --accent-sky-dim: rgba(0, 210, 255, 0.16);
 
   /* Radii & Motion */
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
+  --radius-sm: 7px;
+  --radius-md: 11px;
+  --radius-lg: 15px;
   --transition-fast: 140ms cubic-bezier(0.16, 1, 0.3, 1);
   --transition-base: 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }

@@ -10,6 +10,7 @@ let glTexture = null;
 let ctx2d = null;
 let renderBackend = null;
 let running = false;
+let targetMaxHeight = 1080;
 
 const VERT_SRC = [
   'attribute vec2 a_pos;',
@@ -211,8 +212,11 @@ function cleanup() {
   releaseRenderResources();
 }
 
-async function startStream(track) {
+async function startStream(track, maxHeight) {
   cleanup();
+  if (typeof maxHeight === 'number' && maxHeight > 0) {
+    targetMaxHeight = maxHeight;
+  }
 
   if (typeof MediaStreamTrackProcessor === 'undefined' || typeof OffscreenCanvas === 'undefined') {
     if (track && typeof track.stop === 'function') {
@@ -243,8 +247,15 @@ async function startStream(track) {
       const workerReadAt = performance.now();
 
       try {
-        const w = videoFrame.displayWidth || videoFrame.codedWidth || 1280;
-        const h = videoFrame.displayHeight || videoFrame.codedHeight || 720;
+        const srcW = videoFrame.displayWidth || videoFrame.codedWidth || 1280;
+        const srcH = videoFrame.displayHeight || videoFrame.codedHeight || 720;
+        let w = srcW;
+        let h = srcH;
+        if (targetMaxHeight > 0 && srcH > targetMaxHeight) {
+          const scale = targetMaxHeight / srcH;
+          h = targetMaxHeight;
+          w = Math.max(2, Math.round((srcW * scale) / 2) * 2);
+        }
         const bitmap = drawFrameToBitmap(videoFrame, w, h);
 
         if (bitmap) {
@@ -285,7 +296,11 @@ self.onmessage = function (event) {
   if (!data) return;
 
   if (data.type === 'start' && data.track) {
-    void startStream(data.track);
+    void startStream(data.track, data.maxHeight);
+  } else if (data.type === 'config') {
+    if (typeof data.maxHeight === 'number' && data.maxHeight > 0) {
+      targetMaxHeight = data.maxHeight;
+    }
   } else if (data.type === 'stop') {
     cleanup();
   }

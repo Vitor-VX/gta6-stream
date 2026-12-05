@@ -33,8 +33,8 @@ export const config = {
   wssOrigin: process.env.WSS_ORIGIN?.trim() || 'https://trediogold.online',
   whepPath: process.env.WHEP_PATH?.trim() || '/cs2/whep',
   queueRules: {
-    freeTurnSeconds: 180, // 3 min padrão fila gratuita
-    freeMaxSeconds: 600, // 10 min máximo gratuito
+    freeTurnSeconds: 600, // 10 min padrão fila gratuita
+    freeMaxSeconds: 1200, // 20 min máximo gratuito (com extensões)
     passDefaultSeconds: 1200, // 20 min padrão quando passe sem duração específica
     graceWindowSeconds: 60, // 60s para assumir a vez
     extensionSeconds: 60,

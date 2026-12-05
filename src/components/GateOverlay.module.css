@@ -264,6 +264,23 @@
   transform: translateY(-1px);
 }
 
+.gateLinks {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.gateLinks a {
+  color: var(--text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.gateLinks a:hover {
+  color: var(--text-primary);
+}
+
 @media (max-width: 860px) {
   .gateBackdrop {
     padding: 12px;
@@ -275,13 +292,17 @@
   }
 
   .visualPane {
-    min-height: 220px;
+    min-height: 210px;
     padding: 20px;
     border-right: none;
     border-bottom: 1px solid var(--border-subtle);
   }
 
+  .gateBrand {
+    font-size: 26px;
+  }
+
   .formPane {
-    padding: 20px 18px;
+    padding: 20px 16px;
   }
 }

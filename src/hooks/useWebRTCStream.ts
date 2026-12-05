@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StreamMetricsSnapshot } from '../../shared/types';
 import { WebCodecsRenderer } from '../utils/WebCodecsRenderer';
 import { InputDataChannel } from '../utils/InputDataChannel';
+import { getQualityTargetHeight, type StreamQualityMode } from '../utils/streamQuality';
 
 const BACKEND_ORIGIN = 'https://trediogold.online';
 const ICE_SERVERS: RTCIceServer[] = [
@@ -68,6 +69,7 @@ interface UseWebRTCStreamOptions {
   controlEnabled: boolean;
   physicalGamepadEnabled?: boolean;
   telemetryEnabled?: boolean;
+  streamQuality?: StreamQualityMode;
   videoRef: React.RefObject<HTMLVideoElement | null>;
   canvasRef?: React.RefObject<HTMLCanvasElement | null>;
 }
@@ -129,6 +131,7 @@ export function useWebRTCStream({
   controlEnabled,
   physicalGamepadEnabled = false,
   telemetryEnabled = false,
+  streamQuality = 'auto',
   videoRef,
   canvasRef,
 }: UseWebRTCStreamOptions) {
@@ -192,6 +195,8 @@ export function useWebRTCStream({
   canSendInputRef.current = Boolean(enabled && canControl && controlEnabled);
   const telemetryEnabledRef = useRef(Boolean(telemetryEnabled));
   telemetryEnabledRef.current = Boolean(telemetryEnabled);
+  const targetMaxHeightRef = useRef<number>(getQualityTargetHeight(streamQuality));
+  targetMaxHeightRef.current = getQualityTargetHeight(streamQuality);
 
   const patchDiagnostics = useCallback((patch: Partial<ControlDiagnostics>) => {
     Object.assign(controlDiagnosticsRef.current, patch, { updatedAt: Date.now() });
@@ -312,6 +317,7 @@ export function useWebRTCStream({
 
     const stream = new MediaStream();
     const renderer = new WebCodecsRenderer({
+      maxHeight: targetMaxHeightRef.current,
       onRenderDelayMs: (delayMs) => {
         if (!telemetryEnabledRef.current) return;
         telemetryRef.current.renderDelayMs = delayMs;
@@ -423,6 +429,21 @@ export function useWebRTCStream({
       }
     };
   }, [enabled, startVideo]);
+
+  // Apply stream resolution preference live without resetting WebRTC connection
+  useEffect(() => {
+    const nextHeight = getQualityTargetHeight(streamQuality);
+    targetMaxHeightRef.current = nextHeight;
+    rendererRef.current?.setMaxHeight(nextHeight);
+    const peer = videoPeerRef.current;
+    if (peer && typeof peer.getReceivers === 'function') {
+      peer.getReceivers().forEach((receiver) => {
+        if (receiver.track?.kind === 'video' && typeof receiver.track.applyConstraints === 'function') {
+          void receiver.track.applyConstraints({ height: { ideal: nextHeight } }).catch(() => undefined);
+        }
+      });
+    }
+  }, [streamQuality]);
 
   // Manage input peer lifecycle strictly gated by canControl && controlEnabled
   useEffect(() => {

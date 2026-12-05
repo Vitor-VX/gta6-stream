@@ -14,12 +14,14 @@ import {
 } from 'lucide-react';
 import type { PublicUser, ServerStateSnapshot } from '../../shared/types';
 import { MobileGamepad } from '../components/MobileGamepad';
+import { StreamQualityControl } from '../components/StreamQualityControl';
 import { LivePerfStrip, TelemetryPanel } from '../components/TelemetryPanel';
 import { WhepVideoSurface } from '../components/WhepVideoSurface';
 import { useStreamSocket, type ControlResetInfo } from '../hooks/useStreamSocket';
 import { useWebRTCStream } from '../hooks/useWebRTCStream';
 import { apiRequest, clearControlSessionAuth } from '../utils/api';
 import { navigateTo } from '../utils/router';
+import { useStreamQuality } from '../utils/streamQuality';
 import styles from './PlayPage.module.css';
 
 interface PlayPageProps {
@@ -80,6 +82,7 @@ export function PlayPage({
   const [showTurnBanner, setShowTurnBanner] = useState(true);
   const [endedMessage, setEndedMessage] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const [streamQuality, setStreamQuality] = useStreamQuality();
 
   const {
     videoPhase,
@@ -100,6 +103,7 @@ export function PlayPage({
     controlEnabled: !endedMessage,
     physicalGamepadEnabled: !endedMessage && modeChosen && inputMode === 'dualsense',
     telemetryEnabled,
+    streamQuality,
     videoRef,
     canvasRef,
   });
@@ -603,6 +607,13 @@ export function PlayPage({
             </button>
           </div>
 
+          <StreamQualityControl
+            value={streamQuality}
+            onChange={setStreamQuality}
+            variant="compact"
+            label="Qualidade"
+          />
+
           <button
             type="button"
             className={styles.toolBtn}
@@ -721,6 +732,13 @@ export function PlayPage({
                   </span>
                 </button>
               </div>
+
+              <StreamQualityControl
+                value={streamQuality}
+                onChange={setStreamQuality}
+                variant="card"
+                label="Qualidade de vídeo (Automático usa 1080p)"
+              />
             </div>
           </div>
         )}

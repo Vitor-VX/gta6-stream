@@ -6,7 +6,7 @@
 }
 
 .reconnectBanner {
-  padding: 7px 18px;
+  padding: 8px 18px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -23,12 +23,13 @@
 }
 
 .noticeBar {
-  padding: 8px 18px;
+  padding: 9px 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   font-size: 12px;
+  font-weight: 500;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -46,25 +47,28 @@
   color: inherit;
   display: inline-flex;
   align-items: center;
-  padding: 2px;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: 4px;
 }
 
 .workspace {
   flex: 1;
   width: 100%;
-  max-width: 1600px;
+  max-width: 1560px;
   margin: 0 auto;
-  padding: 14px 18px;
+  padding: 16px 20px 24px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 380px;
+  grid-template-columns: minmax(0, 1fr) 372px;
   gap: 16px;
-  align-items: stretch;
+  align-items: start;
 }
 
 .mainColumn {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
 }
 
@@ -76,8 +80,11 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 84px);
+  height: calc(100dvh - 88px);
+  min-height: 540px;
   max-height: 820px;
+  position: sticky;
+  top: 16px;
 }
 
 .mobileQuickStrip,
@@ -85,10 +92,18 @@
   display: none;
 }
 
+@media (max-width: 1180px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr) 336px;
+    padding: 14px 16px 20px;
+    gap: 14px;
+  }
+}
+
 @media (max-width: 1023px) {
   .workspace {
     grid-template-columns: 1fr;
-    padding: 10px 12px 16px;
+    padding: 10px 12px 18px;
     gap: 10px;
   }
 
@@ -97,15 +112,17 @@
   }
 
   .sideColumn {
+    position: static;
     height: auto;
+    min-height: 0;
     max-height: none;
   }
 
   .mobileQuickStrip {
     display: flex;
     flex-direction: column;
-    gap: 9px;
-    padding: 10px 12px;
+    gap: 10px;
+    padding: 12px;
     border-radius: var(--radius-md);
     background-color: var(--bg-surface);
     border: 1px solid var(--border-subtle);
@@ -132,10 +149,11 @@
   }
 
   .quickName {
-    font-size: 13px;
+    font-family: var(--font-display);
+    font-size: 14px;
     font-weight: 700;
     color: var(--text-primary);
-    max-width: 145px;
+    max-width: 160px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -145,23 +163,16 @@
     display: inline-flex;
     align-items: center;
     gap: 10px;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     color: var(--text-secondary);
   }
 
-  .quickMetricItem {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-  }
-
-  .quickLossWarn {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    color: var(--accent-red);
-    font-weight: 700;
+  .quickFreeBadge {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
   }
 
   .quickTimer {
@@ -182,10 +193,11 @@
   .quickBtnGreen,
   .quickBtnDanger {
     flex: 1;
-    height: 38px;
+    min-height: 44px;
     padding: 0 12px;
     border-radius: var(--radius-sm);
-    font-size: 12px;
+    font-family: var(--font-display);
+    font-size: 13px;
     font-weight: 700;
     display: inline-flex;
     align-items: center;
@@ -202,7 +214,7 @@
 
   .quickBtnGold {
     background-color: var(--accent-gold);
-    color: #070709;
+    color: #07080b;
   }
 
   .quickBtnGreen {
@@ -227,9 +239,10 @@
   }
 
   .mobileTabBtn {
-    height: 36px;
+    min-height: 42px;
     padding: 0 6px;
     border-radius: var(--radius-sm);
+    font-family: var(--font-display);
     font-size: 12px;
     font-weight: 600;
     color: var(--text-secondary);
@@ -243,6 +256,16 @@
   .mobileTabBtnActive {
     background-color: var(--accent-orange-dim);
     color: var(--accent-orange);
+  }
+}
+
+@media (max-width: 480px) {
+  .workspace {
+    padding: 8px 8px 16px;
+  }
+
+  .quickActionRow {
+    flex-direction: column;
   }
 }
 

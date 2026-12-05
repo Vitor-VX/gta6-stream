@@ -130,8 +130,9 @@ export function GateOverlay({ user, onVerified, onUserUpdated }: GateOverlayProp
               <div className={styles.ruleRow}>
                 <Clock size={16} className={styles.ruleIconGold} />
                 <span>
-                  <strong>Fila Gratuita (3m base / até 10m):</strong> Jogue gratuitamente na fila
-                  com janela de 60 segundos para assumir o controle quando chegar sua vez.
+                  <strong>Fila Gratuita (10 min padrão):</strong> Jogue gratuitamente por 10
+                  minutos na fila com janela de 60 segundos para assumir o controle quando chegar
+                  sua vez.
                 </span>
               </div>
               <div className={styles.ruleRow}>
@@ -226,7 +227,7 @@ export function GateOverlay({ user, onVerified, onUserUpdated }: GateOverlayProp
             onVerify={setTurnstileToken}
             resetSignal={resetSignal}
           />
-          <nav aria-label="Informações públicas" style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 13 }}>
+          <nav aria-label="Informações públicas" className={styles.gateLinks}>
             <a href="/sobre">Sobre e contato</a>
             <a href="/privacidade">Política de privacidade</a>
           </nav>

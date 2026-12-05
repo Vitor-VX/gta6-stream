@@ -1,0 +1,186 @@
+.barWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.barCaption {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.iconAccent {
+  color: var(--accent-sky);
+  flex-shrink: 0;
+}
+
+.segGroup {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  gap: 2px;
+}
+
+.segBtn {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.segBtn:hover {
+  color: var(--text-primary);
+}
+
+.segBtnActive {
+  background-color: var(--accent-sky-dim);
+  color: var(--accent-sky);
+}
+
+.shortOptLabel {
+  display: none;
+}
+
+.barWrapCompact .hideLabelCompact,
+.barWrapCompact .fullOptLabel {
+  display: none;
+}
+
+.barWrapCompact .shortOptLabel {
+  display: inline;
+}
+
+.barWrapCompact .segBtn {
+  height: 26px;
+  padding: 0 7px;
+  font-size: 10px;
+}
+
+/* Pre-play / Lobby Card Variant */
+.cardWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+}
+
+.cardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cardLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: 0.01em;
+}
+
+.effectiveTag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-sky);
+}
+
+.cardGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cardOption {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  min-height: 44px;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.cardOption:hover {
+  border-color: var(--border-strong);
+}
+
+.cardOptionActive {
+  border-color: var(--accent-sky);
+  background-color: var(--accent-sky-dim);
+}
+
+.cardOptTitle {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.cardOptionActive .cardOptTitle {
+  color: var(--accent-sky);
+}
+
+.cardOptHint {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.25;
+}
+
+@media (max-width: 680px) {
+  .hideLabelCompact,
+  .fullOptLabel {
+    display: none;
+  }
+
+  .shortOptLabel {
+    display: inline;
+  }
+
+  .segBtn {
+    height: 30px;
+    padding: 0 8px;
+  }
+}
+
+@media (max-width: 520px) {
+  .cardGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .cardOption {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 42px;
+  }
+}

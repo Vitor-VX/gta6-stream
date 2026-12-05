@@ -8,8 +8,10 @@ import {
   Users,
 } from 'lucide-react';
 import type { PublicUser, ServerStateSnapshot } from '../../shared/types';
+import { useStreamQuality } from '../utils/streamQuality';
 import { formatCountdown } from './HeaderBar';
 import styles from './InteractionDeck.module.css';
+import { StreamQualityControl } from './StreamQualityControl';
 
 interface InteractionDeckProps {
   user: PublicUser | null;
@@ -47,12 +49,16 @@ export function InteractionDeck({
     Boolean(user) && session?.phase === 'playing' && session.activePlayerId === user?.id;
 
   const storedPasses = user?.passInventory || [];
+  const [streamQuality, setStreamQuality] = useStreamQuality();
 
   return (
     <section className={styles.deck} aria-label="Controle de fila e prioridade">
       <div className={styles.infoColumn}>
         <div className={styles.queueHeadline}>
-          <h3 className={styles.deckTitle}>Controle de Fila e Turno</h3>
+          <div className={styles.deckTitleGroup}>
+            <h3 className={styles.deckTitle}>Controle de Fila e Turno</h3>
+            <span className={styles.freeSessionBadge}>10 min grátis</span>
+          </div>
           {userQueueEntry && (
             <span className={styles.queuePositionTag}>Posição #{userQueueEntry.position}</span>
           )}
@@ -67,10 +73,10 @@ export function InteractionDeck({
             `Você está na fila ${
               userQueueEntry.type === 'pass'
                 ? `Prioritária (${userQueueEntry.passMinutes ?? 20} min)`
-                : 'Gratuita da comunidade'
+                : 'Gratuita (10 min grátis)'
             }.`
           ) : (
-            'Jogue de graça pela fila da comunidade ou entre na Fila Prioritária (#2 logo após quem está jogando) via Pix ou Cartão.'
+            'Jogue 10 minutos de graça pela fila da comunidade ou entre na Fila Prioritária (#2 logo após quem está jogando) via Pix ou Cartão.'
           )}
         </p>
 
@@ -132,7 +138,7 @@ export function InteractionDeck({
               onClick={() => (user ? onJoinQueue('free') : onRequireAuth())}
             >
               <Users size={15} />
-              <span>Fila Gratuita</span>
+              <span>Fila Gratuita (10m)</span>
             </button>
 
             {storedPasses.length > 0 ? (
@@ -190,6 +196,13 @@ export function InteractionDeck({
             </button>
           )}
         </div>
+
+        <StreamQualityControl
+          value={streamQuality}
+          onChange={setStreamQuality}
+          variant="card"
+          label="Qualidade do vídeo"
+        />
       </div>
     </section>
   );

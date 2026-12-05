@@ -33,7 +33,7 @@
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
-  max-height: calc(100vh - 230px);
+  max-height: calc(100dvh - 245px);
   min-height: 230px;
   background-color: #040406;
   overflow: hidden;
@@ -513,13 +513,13 @@
 }
 
 .controlBar {
-  padding: 9px 12px;
+  padding: 10px 14px;
   background-color: var(--bg-surface);
   border-top: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 8px 12px;
   flex-wrap: wrap;
 }
 
@@ -543,7 +543,8 @@
 .modeSwitchBtn {
   height: 28px;
   padding: 0 9px;
-  border-radius: 4px;
+  border-radius: 5px;
+  font-family: var(--font-display);
   font-size: 11px;
   font-weight: 600;
   color: var(--text-secondary);
@@ -565,8 +566,9 @@
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-elevated);
   color: var(--text-secondary);
+  font-family: var(--font-display);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
   gap: 6px;
