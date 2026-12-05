@@ -13,7 +13,6 @@ import {
   Plug,
   RefreshCw,
   Smartphone,
-  Sparkles,
   Unplug,
   Volume2,
   VolumeX,
@@ -25,6 +24,7 @@ import { MobileGamepad } from './MobileGamepad';
 import { ControlDiagBadge, LivePerfStrip, TelemetryPanel } from './TelemetryPanel';
 import { WhepVideoSurface } from './WhepVideoSurface';
 import styles from './StreamPlayer.module.css';
+import { VideoPreroll } from './ads/VideoPreroll';
 
 interface StreamPlayerProps {
   gateVerified: boolean;
@@ -40,9 +40,6 @@ interface StreamPlayerProps {
 }
 
 type InputMode = 'kbm' | 'mobile' | 'dualsense';
-
-const ENV_MONETAG_ZONE_ID = (import.meta.env.VITE_MONETAG_ZONE_ID || '').trim();
-const ENV_MONETAG_SCRIPT_URL = (import.meta.env.VITE_MONETAG_SCRIPT_URL || '').trim();
 
 export const StreamPlayer = memo(function StreamPlayer({
   gateVerified,
@@ -60,7 +57,6 @@ export const StreamPlayer = memo(function StreamPlayer({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const focusLayerRef = useRef<HTMLDivElement | null>(null);
-  const monetagBoxRef = useRef<HTMLDivElement | null>(null);
 
   const [inputMode, setInputMode] = useState<InputMode>(() => {
     if (typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0)) {
@@ -80,12 +76,7 @@ export const StreamPlayer = memo(function StreamPlayer({
   const [pointerLocked, setPointerLocked] = useState(false);
   const [mobileHintDismissed, setMobileHintDismissed] = useState(false);
 
-  // Pre-stream Monetag ad gate state
-  const shouldShowPreAd = Boolean(
-    gateVerified && !isOwner && (adSettings?.enabled ?? true) && (adSettings?.durationSec ?? 5) > 0
-  );
-  const [adCompleted, setAdCompleted] = useState<boolean>(() => !shouldShowPreAd);
-  const [adRemainingSec, setAdRemainingSec] = useState<number>(() => adSettings?.durationSec ?? 5);
+  const [adCompleted, setAdCompleted] = useState(false);
 
   const lastClientPosRef = useRef<{ x: number | null; y: number | null }>({ x: null, y: null });
   const rawPointerSeenRef = useRef(false);
@@ -116,63 +107,6 @@ export const StreamPlayer = memo(function StreamPlayer({
       window.removeEventListener('orientationchange', onResize);
     };
   }, []);
-
-  // Pre-stream Monetag countdown + optional script tag injection (strict HTTPS only)
-  useEffect(() => {
-    if (!gateVerified) return;
-    if (isOwner || adSettings?.enabled === false || (adSettings?.durationSec ?? 5) <= 0) {
-      setAdCompleted(true);
-      setAdRemainingSec(0);
-      return;
-    }
-
-    if (adCompleted) return;
-    setAdRemainingSec(adSettings?.durationSec ?? 5);
-
-    const timer = window.setInterval(() => {
-      setAdRemainingSec((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(timer);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => window.clearInterval(timer);
-  }, [gateVerified, isOwner, adSettings?.enabled, adSettings?.durationSec, adCompleted]);
-
-  useEffect(() => {
-    if (!gateVerified || adCompleted || isOwner) return;
-    const zoneId = (adSettings?.monetagZoneId || ENV_MONETAG_ZONE_ID).trim();
-    const container = monetagBoxRef.current;
-    if (!container) return;
-
-    let scriptEl: HTMLScriptElement | null = null;
-    if (ENV_MONETAG_SCRIPT_URL && ENV_MONETAG_SCRIPT_URL.startsWith('https://')) {
-      scriptEl = document.createElement('script');
-      scriptEl.src = ENV_MONETAG_SCRIPT_URL;
-      scriptEl.async = true;
-      scriptEl.setAttribute('data-cfasync', 'false');
-      if (zoneId && /^\d+$/.test(zoneId)) {
-        scriptEl.setAttribute('data-zone', zoneId);
-      }
-      container.appendChild(scriptEl);
-    } else if (zoneId && /^\d+$/.test(zoneId)) {
-      scriptEl = document.createElement('script');
-      scriptEl.src = 'https://alwingulla.com/88/tag.min.js';
-      scriptEl.async = true;
-      scriptEl.setAttribute('data-zone', zoneId);
-      scriptEl.setAttribute('data-cfasync', 'false');
-      container.appendChild(scriptEl);
-    }
-
-    return () => {
-      if (scriptEl && scriptEl.parentNode) {
-        scriptEl.parentNode.removeChild(scriptEl);
-      }
-    };
-  }, [gateVerified, adCompleted, isOwner, adSettings?.monetagZoneId]);
 
   const {
     videoPhase,
@@ -569,39 +503,9 @@ export const StreamPlayer = memo(function StreamPlayer({
           </div>
         )}
 
-        {/* Pre-Stream Monetag Ad Gate */}
         {!adCompleted && (
-          <div className={styles.adGateOverlay}>
-            <div className={styles.adCard}>
-              <div className={styles.adBadge}>
-                <Sparkles size={13} />
-                <span>Patrocínio · Monetag</span>
-              </div>
-              <h3 className={styles.adTitle}>Liberando sua conexão na Ludora</h3>
-              <p className={styles.adSub}>
-                Anúncio rápido para manter a fila gratuita da comunidade ativa 24h por dia.
-              </p>
-              <div ref={monetagBoxRef} className={styles.adSlotBox}>
-                <span>Espaço de Anúncio Monetag</span>
-              </div>
-              <button
-                type="button"
-                className={styles.adEnterBtn}
-                disabled={adRemainingSec > 0}
-                onClick={() => {
-                  soundEngine.unlock();
-                  setAdCompleted(true);
-                }}
-              >
-                <Play size={15} />
-                <span>
-                  {adRemainingSec > 0
-                    ? `Liberando transmissão em ${adRemainingSec}s...`
-                    : 'Entrar na Transmissão'}
-                </span>
-              </button>
-            </div>
-          </div>
+          <VideoPreroll videoRef={videoRef} enabled={gateVerified && !isOwner && !canControl && adSettings?.enabled === true}
+            onComplete={() => { void soundEngine.unlock(); setAdCompleted(true); }} />
         )}
 
         {/* Connecting / Reconnecting Loader */}

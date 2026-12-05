@@ -146,7 +146,7 @@ export function AdminModal({ user, onClose, onOwnerAuthenticated }: AdminModalPr
           monetagZoneId: monetagZoneId.trim(),
         }),
       });
-      setFeedback('Configurações de anúncio Monetag atualizadas.');
+      setFeedback('Configurações de publicidade atualizadas.');
       await fetchOverview();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao salvar anúncios.');
@@ -503,32 +503,10 @@ export function AdminModal({ user, onClose, onOwnerAuthenticated }: AdminModalPr
                         checked={adEnabled}
                         onChange={(e) => setAdEnabled(e.target.checked)}
                       />
-                      <span>Exibir tela rápida de anúncio (Monetag) antes de liberar a live</span>
+                      <span>Permitir pre-roll de vídeo antes da live (Google IMA)</span>
                     </label>
 
-                    <div className={styles.modalActionsRow}>
-                      <label className={styles.field}>
-                        <span className={styles.label}>Duração (segundos)</span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={30}
-                          className={styles.input}
-                          value={adDurationSec}
-                          onChange={(e) => setAdDurationSec(Number(e.target.value))}
-                        />
-                      </label>
-                      <label className={styles.field}>
-                        <span className={styles.label}>Monetag Zone ID (opcional)</span>
-                        <input
-                          type="text"
-                          className={styles.input}
-                          placeholder="Ex: 8941234"
-                          value={monetagZoneId}
-                          onChange={(e) => setMonetagZoneId(e.target.value)}
-                        />
-                      </label>
-                    </div>
+                    <p className={styles.adminRowMeta}>A exibição depende da conta aprovada, da tag de vídeo e da CMP configuradas no ambiente. Sem anúncio disponível, a live é liberada. A duração e os controles são definidos pelo anúncio, sem contagem artificial.</p>
 
                     <button
                       type="submit"

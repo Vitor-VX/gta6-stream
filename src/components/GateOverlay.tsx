@@ -226,6 +226,10 @@ export function GateOverlay({ user, onVerified, onUserUpdated }: GateOverlayProp
             onVerify={setTurnstileToken}
             resetSignal={resetSignal}
           />
+          <nav aria-label="Informações públicas" style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 13 }}>
+            <a href="/sobre">Sobre e contato</a>
+            <a href="/privacidade">Política de privacidade</a>
+          </nav>
 
           {error && (
             <div className={styles.errorBox} role="alert">
