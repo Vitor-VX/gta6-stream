@@ -1,14 +1,24 @@
 import { memo, useEffect, useRef } from 'react';
 import styles from './MobileGamepad.module.css';
 
-const STICK_DEADZONE = 0.08;
+const STICK_DEADZONE = 0.14;
 
-function shapeStickAxis(val: number): number {
-  if (!Number.isFinite(val) || Math.abs(val) < STICK_DEADZONE) return 0;
-  const sign = Math.sign(val);
-  const norm = (Math.abs(val) - STICK_DEADZONE) / (1 - STICK_DEADZONE);
-  const out = sign * Math.pow(norm, 1.05);
-  return out === 0 ? 0 : out;
+function shapeStickVector(rawX: number, rawY: number, curveExponent = 1.15): { x: number; y: number } {
+  const cx = Number.isFinite(rawX) ? Math.max(-1, Math.min(1, rawX)) : 0;
+  const cy = Number.isFinite(rawY) ? Math.max(-1, Math.min(1, rawY)) : 0;
+  const mag = Math.hypot(cx, cy);
+  if (mag < STICK_DEADZONE || mag === 0) {
+    return { x: 0, y: 0 };
+  }
+  const norm = Math.min(1, (mag - STICK_DEADZONE) / (1 - STICK_DEADZONE));
+  const curved = Math.pow(norm, curveExponent);
+  const scale = curved / mag;
+  const sx = Math.max(-1, Math.min(1, cx * scale));
+  const sy = Math.max(-1, Math.min(1, cy * scale));
+  return {
+    x: Math.abs(sx) < 0.001 ? 0 : Number(sx.toFixed(3)),
+    y: Math.abs(sy) < 0.001 ? 0 : Number(sy.toFixed(3)),
+  };
 }
 
 interface RectButtonSpec {
@@ -592,10 +602,9 @@ export const MobileGamepad = memo(function MobileGamepad({
 
     const emitStick = (side: 'left' | 'right', force = false) => {
       const st = side === 'left' ? leftState : rightState;
-      const shapedX = shapeStickAxis(st.rawX);
-      const shapedY = shapeStickAxis(st.rawY);
-      const sx = shapedX === 0 ? 0 : Number(shapedX.toFixed(3));
-      const sy = shapedY === 0 ? 0 : Number(shapedY.toFixed(3));
+      const shaped = shapeStickVector(st.rawX, st.rawY, side === 'right' ? 1.25 : 1.05);
+      const sx = shaped.x;
+      const sy = shaped.y;
       const threshold = side === 'left' ? 0 : 0.003;
       const changed = Math.abs(sx - st.outX) > threshold || Math.abs(sy - st.outY) > threshold;
       const isZeroNow = sx === 0 && sy === 0 && (st.outX !== 0 || st.outY !== 0);
@@ -658,6 +667,31 @@ export const MobileGamepad = memo(function MobileGamepad({
     };
 
     const reconcileActiveTouches = (touchesList: TouchList) => {
+      if (
+        touchesList.length === 0 &&
+        !leftState.mouseActive &&
+        !rightState.mouseActive &&
+        activeMouseBtn === null
+      ) {
+        if (
+          touchToBtn.size > 0 ||
+          activeBtnCounts.size > 0 ||
+          leftState.touchId !== null ||
+          leftState.rawX !== 0 ||
+          leftState.rawY !== 0 ||
+          leftState.outX !== 0 ||
+          leftState.outY !== 0 ||
+          rightState.touchId !== null ||
+          rightState.rawX !== 0 ||
+          rightState.rawY !== 0 ||
+          rightState.outX !== 0 ||
+          rightState.outY !== 0
+        ) {
+          resetAllControls();
+        }
+        return;
+      }
+
       const liveIds = new Set<number>();
       for (let i = 0; i < touchesList.length; i += 1) {
         liveIds.add(touchesList[i].identifier);
@@ -674,14 +708,6 @@ export const MobileGamepad = memo(function MobileGamepad({
       if (rightState.touchId !== null && !liveIds.has(rightState.touchId)) {
         resetStick('right');
       }
-      if (touchesList.length === 0) {
-        if (leftState.touchId !== null || leftState.rawX !== 0 || leftState.rawY !== 0 || leftState.outX !== 0 || leftState.outY !== 0) {
-          resetStick('left');
-        }
-        if (rightState.touchId !== null || rightState.rawX !== 0 || rightState.rawY !== 0 || rightState.outX !== 0 || rightState.outY !== 0) {
-          resetStick('right');
-        }
-      }
     };
 
     const handleTouchStart = (e: TouchEvent) => {
@@ -690,22 +716,30 @@ export const MobileGamepad = memo(function MobileGamepad({
       if (!layout) return;
       for (let i = 0; i < e.changedTouches.length; i += 1) {
         const touch = e.changedTouches[i];
+        const tid = touch.identifier;
+        if (touchToBtn.has(tid) || leftState.touchId === tid || rightState.touchId === tid) {
+          continue;
+        }
         const pt = toLocalPoint(touch.clientX, touch.clientY);
         const hit = hitTestControl(layout, pt.x, pt.y);
         if (!hit) continue;
         propsRef.current.onFirstTouch?.();
         if (hit.kind === 'btn') {
-          touchToBtn.set(touch.identifier, hit.name);
+          touchToBtn.set(tid, hit.name);
           pressButton(hit.name);
         } else if (hit.kind === 'leftStick') {
-          leftState.touchId = touch.identifier;
+          if (leftState.touchId !== null) resetStick('left');
+          leftState.touchId = tid;
+          leftState.mouseActive = false;
           const { dx, dy } = normalizeStickFromPoint(layout.leftStick, pt.x, pt.y);
           leftState.rawX = dx;
           leftState.rawY = dy;
           emitStick('left', true);
           scheduleDraw();
         } else {
-          rightState.touchId = touch.identifier;
+          if (rightState.touchId !== null) resetStick('right');
+          rightState.touchId = tid;
+          rightState.mouseActive = false;
           const { dx, dy } = normalizeStickFromPoint(layout.rightStick, pt.x, pt.y);
           rightState.rawX = dx;
           rightState.rawY = dy;
@@ -741,7 +775,7 @@ export const MobileGamepad = memo(function MobileGamepad({
     };
 
     const handleTouchEnd = (e: TouchEvent) => {
-      if (e.target === canvas && e.cancelable) e.preventDefault();
+      if (e.currentTarget === canvas && e.cancelable) e.preventDefault();
       lastTouchAt = performance.now();
       for (let i = 0; i < e.changedTouches.length; i += 1) {
         const touch = e.changedTouches[i];
@@ -776,8 +810,15 @@ export const MobileGamepad = memo(function MobileGamepad({
       },
     };
 
+    const isSyntheticTouchMouse = (e: MouseEvent): boolean => {
+      const cap = (e as MouseEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } })
+        .sourceCapabilities;
+      if (cap && cap.firesTouchEvents) return true;
+      return lastTouchAt > 0 && performance.now() - lastTouchAt < 3000;
+    };
+
     const handleMouseDown = (e: MouseEvent) => {
-      if (performance.now() - lastTouchAt < 900) return;
+      if (isSyntheticTouchMouse(e)) return;
       if (e.button !== 0 || !layout) return;
       const pt = toLocalPoint(e.clientX, e.clientY);
       const hit = hitTestControl(layout, pt.x, pt.y);
@@ -803,8 +844,22 @@ export const MobileGamepad = memo(function MobileGamepad({
       }
     };
 
+    const handleWindowMouseUp = () => {
+      if (activeMouseBtn) {
+        const name = activeMouseBtn;
+        activeMouseBtn = null;
+        releaseButton(name);
+      }
+      if (leftState.mouseActive) resetStick('left');
+      if (rightState.mouseActive) resetStick('right');
+    };
+
     const handleWindowMouseMove = (e: MouseEvent) => {
-      if (performance.now() - lastTouchAt < 900 || !layout) return;
+      if (isSyntheticTouchMouse(e) || !layout) return;
+      if ((leftState.mouseActive || rightState.mouseActive || activeMouseBtn) && (e.buttons & 1) === 0) {
+        handleWindowMouseUp();
+        return;
+      }
       if (leftState.mouseActive) {
         const pt = toLocalPoint(e.clientX, e.clientY);
         const { dx, dy } = normalizeStickFromPoint(layout.leftStick, pt.x, pt.y);
@@ -823,14 +878,12 @@ export const MobileGamepad = memo(function MobileGamepad({
       }
     };
 
-    const handleWindowMouseUp = () => {
-      if (activeMouseBtn) {
-        const name = activeMouseBtn;
-        activeMouseBtn = null;
-        releaseButton(name);
+    const handleWindowPointerUpOrCancel = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse') {
+        handleWindowMouseUp();
+      } else if (e.type === 'pointercancel') {
+        resetAllControls();
       }
-      if (leftState.mouseActive) resetStick('left');
-      if (rightState.mouseActive) resetStick('right');
     };
 
     const handleBlur = () => {
@@ -865,10 +918,13 @@ export const MobileGamepad = memo(function MobileGamepad({
     canvas.addEventListener('mousedown', handleMouseDown);
     canvas.addEventListener('contextmenu', handleContextMenu);
     canvas.addEventListener('wheel', handleWheel, { passive: true });
-    window.addEventListener('touchend', handleTouchEnd, { passive: true });
-    window.addEventListener('touchcancel', handleTouchEnd, { passive: true });
+    window.addEventListener('touchend', handleTouchEnd, { capture: true, passive: true });
+    window.addEventListener('touchcancel', handleTouchEnd, { capture: true, passive: true });
+    window.addEventListener('pointercancel', handleWindowPointerUpOrCancel, { capture: true, passive: true });
+    window.addEventListener('pointerup', handleWindowPointerUpOrCancel, { capture: true, passive: true });
     window.addEventListener('mousemove', handleWindowMouseMove, { passive: true });
     window.addEventListener('mouseup', handleWindowMouseUp);
+    document.addEventListener('mouseleave', handleWindowMouseUp);
     window.addEventListener('blur', handleBlur);
     window.addEventListener('pagehide', handleBlur);
     document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -887,10 +943,13 @@ export const MobileGamepad = memo(function MobileGamepad({
       canvas.removeEventListener('mousedown', handleMouseDown);
       canvas.removeEventListener('contextmenu', handleContextMenu);
       canvas.removeEventListener('wheel', handleWheel);
-      window.removeEventListener('touchend', handleTouchEnd);
-      window.removeEventListener('touchcancel', handleTouchEnd);
+      window.removeEventListener('touchend', handleTouchEnd, true);
+      window.removeEventListener('touchcancel', handleTouchEnd, true);
+      window.removeEventListener('pointercancel', handleWindowPointerUpOrCancel, true);
+      window.removeEventListener('pointerup', handleWindowPointerUpOrCancel, true);
       window.removeEventListener('mousemove', handleWindowMouseMove);
       window.removeEventListener('mouseup', handleWindowMouseUp);
+      document.removeEventListener('mouseleave', handleWindowMouseUp);
       window.removeEventListener('blur', handleBlur);
       window.removeEventListener('pagehide', handleBlur);
       document.removeEventListener('visibilitychange', handleVisibilityChange);

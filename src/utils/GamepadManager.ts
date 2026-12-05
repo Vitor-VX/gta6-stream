@@ -1,6 +1,6 @@
 export const GAMEPAD_POLL_INTERVAL_MS = 8; // 125Hz
-export const GAMEPAD_STICK_DEADZONE = 0.08;
-export const GAMEPAD_TRIGGER_THRESHOLD = 0.25;
+export const GAMEPAD_STICK_DEADZONE = 0.16;
+export const GAMEPAD_TRIGGER_THRESHOLD = 0.3;
 
 // W3C Standard Gamepad layout (Xbox, DualShock 4, DualSense, Switch Pro)
 const STANDARD_BUTTON_MAP: Record<number, string> = {
@@ -22,9 +22,53 @@ const STANDARD_BUTTON_MAP: Record<number, string> = {
   15: 'DpadRight',
 };
 
-const ALL_MAPPED_BUTTONS = Object.values(STANDARD_BUTTON_MAP);
+// Raw Sony DualSense/DualShock HID button order when browser exposes mapping !== 'standard'
+const SONY_RAW_BUTTON_MAP: Record<number, string> = {
+  0: 'Square',
+  1: 'Cross',
+  2: 'Circle',
+  3: 'Triangle',
+  4: 'L1',
+  5: 'R1',
+  6: 'L2',
+  7: 'R2',
+  8: 'Share',
+  9: 'Options',
+  10: 'L3',
+  11: 'R3',
+};
 
-export function applyGamepadDeadzone(rawValue: number, deadzone = GAMEPAD_STICK_DEADZONE): number {
+const ALL_MAPPED_BUTTONS = [
+  'Cross',
+  'Circle',
+  'Square',
+  'Triangle',
+  'L1',
+  'R1',
+  'L2',
+  'R2',
+  'Share',
+  'Options',
+  'L3',
+  'R3',
+  'DpadUp',
+  'DpadDown',
+  'DpadLeft',
+  'DpadRight',
+];
+
+interface PadAxisProfile {
+  rxAxis: number;
+  ryAxis: number;
+  l2Axis: number;
+  r2Axis: number;
+  sonyRawButtons: boolean;
+}
+
+export function applyGamepadDeadzone(
+  rawValue: number,
+  deadzone = GAMEPAD_STICK_DEADZONE
+): number {
   if (!Number.isFinite(rawValue)) return 0;
   const clamped = Math.max(-1, Math.min(1, rawValue));
   const abs = Math.abs(clamped);
@@ -37,17 +81,69 @@ export function applyGamepadDeadzone(rawValue: number, deadzone = GAMEPAD_STICK_
 function shapeGamepadStick(
   rawX: number,
   rawY: number,
-  deadzone = GAMEPAD_STICK_DEADZONE
+  deadzone = GAMEPAD_STICK_DEADZONE,
+  curveExponent = 1.15
 ): { x: number; y: number } {
   const cx = Number.isFinite(rawX) ? Math.max(-1, Math.min(1, rawX)) : 0;
   const cy = Number.isFinite(rawY) ? Math.max(-1, Math.min(1, rawY)) : 0;
   const radial = Math.hypot(cx, cy);
-  if (radial < deadzone) {
+  if (radial < deadzone || radial === 0) {
     return { x: 0, y: 0 };
   }
-  const x = applyGamepadDeadzone(cx, deadzone);
-  const y = applyGamepadDeadzone(cy, deadzone);
-  return { x, y };
+  const norm = Math.min(1, (radial - deadzone) / (1 - deadzone));
+  const curved = Math.pow(norm, curveExponent);
+  const scale = curved / radial;
+  const x = Math.max(-1, Math.min(1, cx * scale));
+  const y = Math.max(-1, Math.min(1, cy * scale));
+  return {
+    x: Math.abs(x) < 0.001 ? 0 : Number(x.toFixed(4)),
+    y: Math.abs(y) < 0.001 ? 0 : Number(y.toFixed(4)),
+  };
+}
+
+function detectNonStandardProfile(gp: Gamepad): PadAxisProfile {
+  const axes = gp.axes;
+  const sonyRawButtons = /sony|dualsense|dualshock|wireless controller|054c/i.test(gp.id || '');
+
+  const isRestTrigger = (idx: number) => idx < axes.length && (axes[idx] ?? 0) <= -0.75;
+  const isCentered = (idx: number) => idx < axes.length && Math.abs(axes[idx] ?? 0) < 0.65;
+
+  // Layout A (Linux/Android HID DualSense/DS4): LX=0, LY=1, L2=2 (-1 rest), RX=3, RY=4, R2=5 (-1 rest)
+  if (axes.length >= 6 && isRestTrigger(2) && isRestTrigger(5) && isCentered(3) && isCentered(4)) {
+    return { rxAxis: 3, ryAxis: 4, l2Axis: 2, r2Axis: 5, sonyRawButtons };
+  }
+
+  // Layout B (Some Android/macOS Bluetooth drivers): LX=0, LY=1, RX=2, L2=3 (-1 rest), R2=4 (-1 rest), RY=5
+  if (axes.length >= 6 && isRestTrigger(3) && isRestTrigger(4) && isCentered(2) && isCentered(5)) {
+    return { rxAxis: 2, ryAxis: 5, l2Axis: 3, r2Axis: 4, sonyRawButtons };
+  }
+
+  // Layout C (DirectInput / XInput hybrid): LX=0, LY=1, RX=2, RY=3, L2=4 (-1 rest), R2=5 (-1 rest)
+  if (axes.length >= 6 && isRestTrigger(4) && isRestTrigger(5) && isCentered(2) && isCentered(3)) {
+    return { rxAxis: 2, ryAxis: 3, l2Axis: 4, r2Axis: 5, sonyRawButtons };
+  }
+
+  // Generic safe fallback: only use axes in [2..5] that were centered (<0.65) when detected.
+  // Never bind an axis resting at -1.0/+1.0 (trigger) to the right stick / camera!
+  const centeredAxes: number[] = [];
+  const restingTriggerAxes: number[] = [];
+  const limit = Math.min(axes.length, 6);
+  for (let i = 2; i < limit; i += 1) {
+    const val = axes[i] ?? 0;
+    if (Math.abs(val) < 0.65) {
+      centeredAxes.push(i);
+    } else if (val <= -0.75) {
+      restingTriggerAxes.push(i);
+    }
+  }
+
+  return {
+    rxAxis: centeredAxes.length >= 2 ? centeredAxes[0] : -1,
+    ryAxis: centeredAxes.length >= 2 ? centeredAxes[1] : -1,
+    l2Axis: restingTriggerAxes.length >= 1 ? restingTriggerAxes[0] : -1,
+    r2Axis: restingTriggerAxes.length >= 2 ? restingTriggerAxes[1] : -1,
+    sonyRawButtons,
+  };
 }
 
 export interface GamepadManagerCallbacks {
@@ -62,6 +158,7 @@ export class GamepadManager {
   private pollTimer: number | null = null;
   private discoveryTimer: number | null = null;
   private connectedIndices = new Set<number>();
+  private detectedProfiles = new Map<string, PadAxisProfile>();
 
   private prevButtons = new Set<string>();
   private prevLeftX = 0;
@@ -82,7 +179,8 @@ export class GamepadManager {
       const active: Gamepad[] = [];
       for (let i = 0; i < list.length; i += 1) {
         const gp = list[i];
-        if (gp && gp.connected && (gp.axes.length >= 2 || gp.buttons.length >= 8)) {
+        // Real controllers (DualSense, DS4, Xbox) expose both >=2 axes and >=8 buttons
+        if (gp && gp.connected && gp.axes.length >= 2 && gp.buttons.length >= 8) {
           active.push(gp);
         }
       }
@@ -92,10 +190,29 @@ export class GamepadManager {
     }
   }
 
+  private getProfileForPad(gp: Gamepad): PadAxisProfile | null {
+    if (gp.mapping === 'standard') return null;
+    const key = `${gp.index}:${gp.id}`;
+    let profile = this.detectedProfiles.get(key);
+    if (!profile) {
+      profile = detectNonStandardProfile(gp);
+      this.detectedProfiles.set(key, profile);
+    }
+    return profile;
+  }
+
   private syncConnectedSet(pads: Gamepad[]): void {
     const nextIndices = new Set<number>();
+    const activeKeys = new Set<string>();
     for (const gp of pads) {
       nextIndices.add(gp.index);
+      activeKeys.add(`${gp.index}:${gp.id}`);
+    }
+
+    for (const cachedKey of Array.from(this.detectedProfiles.keys())) {
+      if (!activeKeys.has(cachedKey)) {
+        this.detectedProfiles.delete(cachedKey);
+      }
     }
 
     let changed = nextIndices.size !== this.connectedIndices.size;
@@ -142,11 +259,14 @@ export class GamepadManager {
 
     for (const gp of pads) {
       const buttons = gp.buttons;
-      // Ignore dummy/virtual HID devices (e.g. RGB keyboards/audio) without real gamepad controls
-      if (gp.axes.length < 2 && buttons.length < 8) continue;
+      if (gp.axes.length < 2 || buttons.length < 8) continue;
+
+      const profile = this.getProfileForPad(gp);
+      const btnMap =
+        profile && profile.sonyRawButtons ? SONY_RAW_BUTTON_MAP : STANDARD_BUTTON_MAP;
 
       for (let idx = 0; idx < buttons.length; idx += 1) {
-        const name = STANDARD_BUTTON_MAP[idx];
+        const name = btnMap[idx];
         if (!name) continue;
         const btn = buttons[idx];
         if (!btn) continue;
@@ -159,28 +279,39 @@ export class GamepadManager {
         }
       }
 
-      // Non-standard Bluetooth/USB controllers occasionally expose D-pad via hat/axes
-      if (gp.mapping !== 'standard' && buttons.length <= 12) {
-        if (gp.axes.length >= 8) {
-          const dpadX = gp.axes[6] ?? 0;
-          const dpadY = gp.axes[7] ?? 0;
-          if (dpadX < -0.5) nextButtons.add('DpadLeft');
-          if (dpadX > 0.5) nextButtons.add('DpadRight');
-          if (dpadY < -0.5) nextButtons.add('DpadUp');
-          if (dpadY > 0.5) nextButtons.add('DpadDown');
-        } else if (gp.axes.length === 10 && Number.isFinite(gp.axes[9])) {
-          // Common Android/Linux POV hat encoding (-1 = up, -0.428 = right, 0.142 = down, 0.714 = left, >1 = centered)
-          const hat = gp.axes[9];
-          if (hat <= 1.05) {
-            if (hat < -0.75 || hat > 0.85) nextButtons.add('DpadUp');
-            if (hat > -0.65 && hat < 0.05) nextButtons.add('DpadRight');
-            if (hat > -0.15 && hat < 0.5) nextButtons.add('DpadDown');
-            if (hat > 0.35 && hat <= 1.05) nextButtons.add('DpadLeft');
+      if (profile) {
+        if (profile.l2Axis >= 0 && profile.l2Axis < gp.axes.length) {
+          const l2Norm = (gp.axes[profile.l2Axis] + 1) / 2;
+          if (l2Norm >= GAMEPAD_TRIGGER_THRESHOLD) nextButtons.add('L2');
+        }
+        if (profile.r2Axis >= 0 && profile.r2Axis < gp.axes.length) {
+          const r2Norm = (gp.axes[profile.r2Axis] + 1) / 2;
+          if (r2Norm >= GAMEPAD_TRIGGER_THRESHOLD) nextButtons.add('R2');
+        }
+
+        // Non-standard Bluetooth/USB controllers occasionally expose D-pad via axes or POV hat
+        if (buttons.length <= 14) {
+          if (gp.axes.length === 10 && Number.isFinite(gp.axes[9])) {
+            // Android/Linux POV hat encoding (-1 = up, -0.428 = right, 0.142 = down, 0.714 = left, >1 = centered)
+            const hat = gp.axes[9];
+            if (hat <= 1.05) {
+              if (hat < -0.75 || hat > 0.85) nextButtons.add('DpadUp');
+              if (hat > -0.65 && hat < 0.05) nextButtons.add('DpadRight');
+              if (hat > -0.15 && hat < 0.5) nextButtons.add('DpadDown');
+              if (hat > 0.35 && hat <= 1.05) nextButtons.add('DpadLeft');
+            }
+          } else if (gp.axes.length >= 8 && Math.abs(gp.axes[6] ?? 0) <= 1.01 && Math.abs(gp.axes[7] ?? 0) <= 1.01) {
+            const dpadX = gp.axes[6] ?? 0;
+            const dpadY = gp.axes[7] ?? 0;
+            if (dpadX < -0.5) nextButtons.add('DpadLeft');
+            if (dpadX > 0.5) nextButtons.add('DpadRight');
+            if (dpadY < -0.5) nextButtons.add('DpadUp');
+            if (dpadY > 0.5) nextButtons.add('DpadDown');
           }
         }
       }
 
-      const left = shapeGamepadStick(gp.axes[0] ?? 0, gp.axes[1] ?? 0);
+      const left = shapeGamepadStick(gp.axes[0] ?? 0, gp.axes[1] ?? 0, GAMEPAD_STICK_DEADZONE, 1.1);
       const leftMag = Math.hypot(left.x, left.y);
       if (leftMag > bestLeftMag) {
         bestLeftMag = leftMag;
@@ -188,18 +319,17 @@ export class GamepadManager {
         bestLeftY = left.y;
       }
 
-      let rawRX = gp.axes[2] ?? 0;
-      let rawRY = gp.axes[3] ?? 0;
-      if (gp.mapping !== 'standard' && gp.axes.length >= 6) {
-        // On non-standard Linux/Android DS4/DualSense HID layouts, axes[2] & axes[5] are L2/R2 resting at -1.0
-        const a2 = gp.axes[2] ?? 0;
-        const a5 = gp.axes[5] ?? 0;
-        if (a2 <= -0.9 && a5 <= -0.9) {
-          rawRX = gp.axes[3] ?? 0;
-          rawRY = gp.axes[4] ?? 0;
-        }
-      }
-      const right = shapeGamepadStick(rawRX, rawRY);
+      const rawRX = profile
+        ? profile.rxAxis >= 0
+          ? (gp.axes[profile.rxAxis] ?? 0)
+          : 0
+        : (gp.axes[2] ?? 0);
+      const rawRY = profile
+        ? profile.ryAxis >= 0
+          ? (gp.axes[profile.ryAxis] ?? 0)
+          : 0
+        : (gp.axes[3] ?? 0);
+      const right = shapeGamepadStick(rawRX, rawRY, GAMEPAD_STICK_DEADZONE, 1.35);
       const rightMag = Math.hypot(right.x, right.y);
       if (rightMag > bestRightMag) {
         bestRightMag = rightMag;
@@ -221,18 +351,14 @@ export class GamepadManager {
       }
     }
 
-    const leftChanged =
-      bestLeftX !== this.prevLeftX ||
-      bestLeftY !== this.prevLeftY;
+    const leftChanged = bestLeftX !== this.prevLeftX || bestLeftY !== this.prevLeftY;
     if (leftChanged) {
       this.prevLeftX = bestLeftX;
       this.prevLeftY = bestLeftY;
       this.callbacks.onStick('left', bestLeftX, bestLeftY);
     }
 
-    const rightChanged =
-      bestRightX !== this.prevRightX ||
-      bestRightY !== this.prevRightY;
+    const rightChanged = bestRightX !== this.prevRightX || bestRightY !== this.prevRightY;
     if (rightChanged) {
       this.prevRightX = bestRightX;
       this.prevRightY = bestRightY;
@@ -340,6 +466,7 @@ export class GamepadManager {
     }
 
     this.connectedIndices.clear();
+    this.detectedProfiles.clear();
     this.resetState();
   }
 }

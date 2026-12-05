@@ -3,7 +3,7 @@
 const POLL_INTERVAL_MS = 8;
 const PACKET_BYTES = 16;
 const RIGHT_STICK_LOOK_SENSITIVITY = 14;
-const STICK_DEADZONE = 0.08;
+const STICK_DEADZONE = 0.02;
 
 function sanitizeAxis(value) {
   if (!Number.isFinite(value)) return 0;

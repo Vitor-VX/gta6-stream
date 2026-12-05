@@ -11,7 +11,7 @@ import { GamepadManager } from './GamepadManager';
 export const INPUT_POLL_INTERVAL_MS = 8; // 125Hz
 export const INPUT_PACKET_BYTES = 16;
 const RIGHT_STICK_LOOK_SENSITIVITY = 14;
-const STICK_DEADZONE = 0.08;
+const STICK_DEADZONE = 0.02;
 const MAX_BUFFERED_AMOUNT_BYTES = 32768;
 
 // Byte 4 (keys uint8, bits 0..7): movimentação WASD + ações principais sem colisão
@@ -236,6 +236,14 @@ export class InputDataChannel {
     if (this.physicalGamepadEnabled === next) return;
     this.physicalGamepadEnabled = next;
     if (next) {
+      this.heldPadButtons.clear();
+      this.virtualSticks.leftX = 0;
+      this.virtualSticks.leftY = 0;
+      this.virtualSticks.rightX = 0;
+      this.virtualSticks.rightY = 0;
+      this.syncWorkerMasks();
+      this.setStick('left', 0, 0, 'virtual');
+      this.setStick('right', 0, 0, 'virtual');
       if (this.active) {
         this.gamepadManager.start();
       }

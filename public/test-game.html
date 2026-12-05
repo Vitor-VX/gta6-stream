@@ -542,7 +542,10 @@
         { urls: 'stun:stun.l.google.com:19302' },
         { urls: 'stun:stun1.l.google.com:19302' }
       ];
-      var STICK_DEADZONE = 0.08;
+      var STICK_DEADZONE = 0.02;
+      var VIRTUAL_STICK_DEADZONE = 0.14;
+      var GAMEPAD_STICK_DEADZONE = 0.16;
+      var GAMEPAD_TRIGGER_THRESHOLD = 0.3;
 
       // DOM refs
       var chooserScreen = document.getElementById('chooserScreen');
@@ -1067,30 +1070,93 @@
         14: 'DpadLeft',
         15: 'DpadRight'
       };
+      var GP_SONY_RAW_BUTTON_MAP = {
+        0: 'Square',
+        1: 'Cross',
+        2: 'Circle',
+        3: 'Triangle',
+        4: 'L1',
+        5: 'R1',
+        6: 'L2',
+        7: 'R2',
+        8: 'Share',
+        9: 'Options',
+        10: 'L3',
+        11: 'R3'
+      };
       var GP_BUTTON_NAMES = Object.keys(GP_BUTTON_MAP).map(function (k) { return GP_BUTTON_MAP[k]; });
       var gpRunning = false;
       var gpFastTimer = null;
       var gpDiscoveryTimer = null;
+      var gpDetectedProfiles = new Map();
       var gpPrevButtons = new Set();
       var gpPrevLeftX = 0;
       var gpPrevLeftY = 0;
       var gpPrevRightX = 0;
       var gpPrevRightY = 0;
 
-      function applyPhysicalDeadzone(val) {
-        if (!Number.isFinite(val)) return 0;
-        var c = Math.max(-1, Math.min(1, val));
-        var a = Math.abs(c);
-        if (a < STICK_DEADZONE) return 0;
-        var s = Math.sign(c) * Math.min(1, (a - STICK_DEADZONE) / (1 - STICK_DEADZONE));
-        return s === 0 ? 0 : Number(s.toFixed(4));
-      }
-
-      function shapePhysicalStick(rx, ry) {
+      function shapePhysicalStick(rx, ry, curveExponent) {
         var cx = Number.isFinite(rx) ? Math.max(-1, Math.min(1, rx)) : 0;
         var cy = Number.isFinite(ry) ? Math.max(-1, Math.min(1, ry)) : 0;
-        if (Math.hypot(cx, cy) < STICK_DEADZONE) return { x: 0, y: 0 };
-        return { x: applyPhysicalDeadzone(cx), y: applyPhysicalDeadzone(cy) };
+        var radial = Math.hypot(cx, cy);
+        if (radial < GAMEPAD_STICK_DEADZONE || radial === 0) return { x: 0, y: 0 };
+        var norm = Math.min(1, (radial - GAMEPAD_STICK_DEADZONE) / (1 - GAMEPAD_STICK_DEADZONE));
+        var curved = Math.pow(norm, curveExponent || 1.15);
+        var scale = curved / radial;
+        var x = Math.max(-1, Math.min(1, cx * scale));
+        var y = Math.max(-1, Math.min(1, cy * scale));
+        return {
+          x: Math.abs(x) < 0.001 ? 0 : Number(x.toFixed(4)),
+          y: Math.abs(y) < 0.001 ? 0 : Number(y.toFixed(4))
+        };
+      }
+
+      function detectNonStandardProfile(gp) {
+        var axes = gp.axes || [];
+        var sonyRawButtons = /sony|dualsense|dualshock|wireless controller|054c/i.test(gp.id || '');
+        function isRestTrig(idx) {
+          return idx < axes.length && (axes[idx] || 0) <= -0.75;
+        }
+        function isCentered(idx) {
+          return idx < axes.length && Math.abs(axes[idx] || 0) < 0.65;
+        }
+
+        if (axes.length >= 6 && isRestTrig(2) && isRestTrig(5) && isCentered(3) && isCentered(4)) {
+          return { rxAxis: 3, ryAxis: 4, l2Axis: 2, r2Axis: 5, sonyRawButtons: sonyRawButtons };
+        }
+        if (axes.length >= 6 && isRestTrig(3) && isRestTrig(4) && isCentered(2) && isCentered(5)) {
+          return { rxAxis: 2, ryAxis: 5, l2Axis: 3, r2Axis: 4, sonyRawButtons: sonyRawButtons };
+        }
+        if (axes.length >= 6 && isRestTrig(4) && isRestTrig(5) && isCentered(2) && isCentered(3)) {
+          return { rxAxis: 2, ryAxis: 3, l2Axis: 4, r2Axis: 5, sonyRawButtons: sonyRawButtons };
+        }
+
+        var centered = [];
+        var triggers = [];
+        var limit = Math.min(axes.length, 6);
+        for (var i = 2; i < limit; i += 1) {
+          var v = axes[i] || 0;
+          if (Math.abs(v) < 0.65) centered.push(i);
+          else if (v <= -0.75) triggers.push(i);
+        }
+        return {
+          rxAxis: centered.length >= 2 ? centered[0] : -1,
+          ryAxis: centered.length >= 2 ? centered[1] : -1,
+          l2Axis: triggers.length >= 1 ? triggers[0] : -1,
+          r2Axis: triggers.length >= 2 ? triggers[1] : -1,
+          sonyRawButtons: sonyRawButtons
+        };
+      }
+
+      function getPadProfile(gp) {
+        if (gp.mapping === 'standard') return null;
+        var key = gp.index + ':' + (gp.id || '');
+        var profile = gpDetectedProfiles.get(key);
+        if (!profile) {
+          profile = detectNonStandardProfile(gp);
+          gpDetectedProfiles.set(key, profile);
+        }
+        return profile;
       }
 
       function resetPhysicalGamepadState() {
@@ -1119,7 +1185,7 @@
           var res = [];
           for (var i = 0; i < list.length; i += 1) {
             var gp = list[i];
-            if (gp && gp.connected && ((gp.axes ? gp.axes.length : 0) >= 2 || (gp.buttons ? gp.buttons.length : 0) >= 8)) {
+            if (gp && gp.connected && (gp.axes ? gp.axes.length : 0) >= 2 && (gp.buttons ? gp.buttons.length : 0) >= 8) {
               res.push(gp);
             }
           }
@@ -1136,6 +1202,14 @@
           return;
         }
         var pads = getActivePhysicalPads();
+        var activeKeys = new Set();
+        for (var ai = 0; ai < pads.length; ai += 1) {
+          activeKeys.add(pads[ai].index + ':' + (pads[ai].id || ''));
+        }
+        Array.from(gpDetectedProfiles.keys()).forEach(function (k) {
+          if (!activeKeys.has(k)) gpDetectedProfiles.delete(k);
+        });
+
         if (physicalGamepadCount !== pads.length) {
           physicalGamepadCount = pads.length;
           updateCenterHint(document.pointerLockElement === focusLayer);
@@ -1164,36 +1238,47 @@
           var gp = pads[p];
           var btns = gp.buttons || [];
           var axes = gp.axes || [];
-          if (axes.length < 2 && btns.length < 8) continue;
+          if (axes.length < 2 || btns.length < 8) continue;
+
+          var profile = getPadProfile(gp);
+          var btnMap = profile && profile.sonyRawButtons ? GP_SONY_RAW_BUTTON_MAP : GP_BUTTON_MAP;
 
           for (var b = 0; b < btns.length; b += 1) {
-            var name = GP_BUTTON_MAP[b];
+            var name = btnMap[b];
             if (!name) continue;
             var btn = btns[b];
             if (!btn) continue;
             var isTrig = b === 6 || b === 7;
-            var down = isTrig ? btn.pressed || btn.value >= 0.25 : btn.pressed || btn.value >= 0.5;
+            var down = isTrig ? btn.pressed || btn.value >= GAMEPAD_TRIGGER_THRESHOLD : btn.pressed || btn.value >= 0.5;
             if (down) nextButtons.add(name);
           }
 
-          if (gp.mapping !== 'standard' && btns.length <= 12) {
-            if (axes.length >= 8) {
-              if ((axes[6] || 0) < -0.5) nextButtons.add('DpadLeft');
-              if ((axes[6] || 0) > 0.5) nextButtons.add('DpadRight');
-              if ((axes[7] || 0) < -0.5) nextButtons.add('DpadUp');
-              if ((axes[7] || 0) > 0.5) nextButtons.add('DpadDown');
-            } else if (axes.length === 10 && Number.isFinite(axes[9])) {
-              var hat = axes[9];
-              if (hat <= 1.05) {
-                if (hat < -0.75 || hat > 0.85) nextButtons.add('DpadUp');
-                if (hat > -0.65 && hat < 0.05) nextButtons.add('DpadRight');
-                if (hat > -0.15 && hat < 0.5) nextButtons.add('DpadDown');
-                if (hat > 0.35 && hat <= 1.05) nextButtons.add('DpadLeft');
+          if (profile) {
+            if (profile.l2Axis >= 0 && profile.l2Axis < axes.length) {
+              if (((axes[profile.l2Axis] || 0) + 1) / 2 >= GAMEPAD_TRIGGER_THRESHOLD) nextButtons.add('L2');
+            }
+            if (profile.r2Axis >= 0 && profile.r2Axis < axes.length) {
+              if (((axes[profile.r2Axis] || 0) + 1) / 2 >= GAMEPAD_TRIGGER_THRESHOLD) nextButtons.add('R2');
+            }
+            if (btns.length <= 14) {
+              if (axes.length === 10 && Number.isFinite(axes[9])) {
+                var hat = axes[9];
+                if (hat <= 1.05) {
+                  if (hat < -0.75 || hat > 0.85) nextButtons.add('DpadUp');
+                  if (hat > -0.65 && hat < 0.05) nextButtons.add('DpadRight');
+                  if (hat > -0.15 && hat < 0.5) nextButtons.add('DpadDown');
+                  if (hat > 0.35 && hat <= 1.05) nextButtons.add('DpadLeft');
+                }
+              } else if (axes.length >= 8 && Math.abs(axes[6] || 0) <= 1.01 && Math.abs(axes[7] || 0) <= 1.01) {
+                if ((axes[6] || 0) < -0.5) nextButtons.add('DpadLeft');
+                if ((axes[6] || 0) > 0.5) nextButtons.add('DpadRight');
+                if ((axes[7] || 0) < -0.5) nextButtons.add('DpadUp');
+                if ((axes[7] || 0) > 0.5) nextButtons.add('DpadDown');
               }
             }
           }
 
-          var left = shapePhysicalStick(axes[0] || 0, axes[1] || 0);
+          var left = shapePhysicalStick(axes[0] || 0, axes[1] || 0, 1.1);
           var lMag = Math.hypot(left.x, left.y);
           if (lMag > bestLMag) {
             bestLMag = lMag;
@@ -1201,17 +1286,9 @@
             bestLY = left.y;
           }
 
-          var rawRX = axes[2] || 0;
-          var rawRY = axes[3] || 0;
-          if (gp.mapping !== 'standard' && axes.length >= 6) {
-            var a2 = axes[2] || 0;
-            var a5 = axes[5] || 0;
-            if (a2 <= -0.9 && a5 <= -0.9) {
-              rawRX = axes[3] || 0;
-              rawRY = axes[4] || 0;
-            }
-          }
-          var right = shapePhysicalStick(rawRX, rawRY);
+          var rawRX = profile ? (profile.rxAxis >= 0 ? (axes[profile.rxAxis] || 0) : 0) : (axes[2] || 0);
+          var rawRY = profile ? (profile.ryAxis >= 0 ? (axes[profile.ryAxis] || 0) : 0) : (axes[3] || 0);
+          var right = shapePhysicalStick(rawRX, rawRY, 1.35);
           var rMag = Math.hypot(right.x, right.y);
           if (rMag > bestRMag) {
             bestRMag = rMag;
@@ -1271,6 +1348,7 @@
             clearInterval(gpDiscoveryTimer);
             gpDiscoveryTimer = null;
           }
+          gpDetectedProfiles.clear();
           resetPhysicalGamepadState();
         }
         if (physicalGamepadCount !== 0) {
@@ -2394,11 +2472,20 @@
       });
 
       // ---------- DualSense Mobile Canvas Engine ----------
-      function shapeStickAxis(val) {
-        if (Math.abs(val) < STICK_DEADZONE) return 0;
-        var sign = Math.sign(val);
-        var norm = (Math.abs(val) - STICK_DEADZONE) / (1 - STICK_DEADZONE);
-        return sign * Math.pow(norm, 1.05);
+      function shapeStickVector(rawX, rawY, curveExponent) {
+        var cx = Number.isFinite(rawX) ? Math.max(-1, Math.min(1, rawX)) : 0;
+        var cy = Number.isFinite(rawY) ? Math.max(-1, Math.min(1, rawY)) : 0;
+        var mag = Math.hypot(cx, cy);
+        if (mag < VIRTUAL_STICK_DEADZONE || mag === 0) return { x: 0, y: 0 };
+        var norm = Math.min(1, (mag - VIRTUAL_STICK_DEADZONE) / (1 - VIRTUAL_STICK_DEADZONE));
+        var curved = Math.pow(norm, curveExponent || 1.15);
+        var scale = curved / mag;
+        var sx = Math.max(-1, Math.min(1, cx * scale));
+        var sy = Math.max(-1, Math.min(1, cy * scale));
+        return {
+          x: Math.abs(sx) < 0.001 ? 0 : Number(sx.toFixed(3)),
+          y: Math.abs(sy) < 0.001 ? 0 : Number(sy.toFixed(3))
+        };
       }
 
       function clamp(n, min, max) {
@@ -2695,10 +2782,9 @@
 
         function emitStick(side, force) {
           var st = side === 'left' ? leftState : rightState;
-          var shapedX = shapeStickAxis(st.rawX);
-          var shapedY = shapeStickAxis(st.rawY);
-          var sx = shapedX === 0 ? 0 : Number(shapedX.toFixed(3));
-          var sy = shapedY === 0 ? 0 : Number(shapedY.toFixed(3));
+          var shaped = shapeStickVector(st.rawX, st.rawY, side === 'right' ? 1.25 : 1.05);
+          var sx = shaped.x;
+          var sy = shaped.y;
           var thresh = side === 'left' ? 0 : 0.003;
           var changed = Math.abs(sx - st.outX) > thresh || Math.abs(sy - st.outY) > thresh;
           var zeroNow = sx === 0 && sy === 0 && (st.outX !== 0 || st.outY !== 0);
@@ -2756,6 +2842,25 @@
         }
 
         function reconcileActiveTouches(touchesList) {
+          if (touchesList.length === 0 && !leftState.mouseActive && !rightState.mouseActive && !activeMouseBtn) {
+            if (
+              touchToBtn.size > 0 ||
+              activeCounts.size > 0 ||
+              leftState.touchId !== null ||
+              leftState.rawX !== 0 ||
+              leftState.rawY !== 0 ||
+              leftState.outX !== 0 ||
+              leftState.outY !== 0 ||
+              rightState.touchId !== null ||
+              rightState.rawX !== 0 ||
+              rightState.rawY !== 0 ||
+              rightState.outX !== 0 ||
+              rightState.outY !== 0
+            ) {
+              resetAllControls();
+            }
+            return;
+          }
           var liveIds = new Set();
           for (var i = 0; i < touchesList.length; i += 1) {
             liveIds.add(touchesList[i].identifier);
@@ -2791,21 +2896,27 @@
             videoEl.play().catch(function () {});
             for (var i = 0; i < e.changedTouches.length; i += 1) {
               var t = e.changedTouches[i];
+              var tid = t.identifier;
+              if (touchToBtn.has(tid) || leftState.touchId === tid || rightState.touchId === tid) continue;
               var pt = localPt(t.clientX, t.clientY);
               var hit = hitTest(pt.x, pt.y);
               if (!hit) continue;
               if (hit.kind === 'btn') {
-                touchToBtn.set(t.identifier, hit.name);
+                touchToBtn.set(tid, hit.name);
                 pressBtn(hit.name);
               } else if (hit.kind === 'leftStick') {
-                leftState.touchId = t.identifier;
+                if (leftState.touchId !== null) resetStick('left');
+                leftState.touchId = tid;
+                leftState.mouseActive = false;
                 var nL = normStick(layout.leftStick, pt.x, pt.y);
                 leftState.rawX = nL.dx;
                 leftState.rawY = nL.dy;
                 emitStick('left', true);
                 scheduleDraw();
               } else {
-                rightState.touchId = t.identifier;
+                if (rightState.touchId !== null) resetStick('right');
+                rightState.touchId = tid;
+                rightState.mouseActive = false;
                 var nR = normStick(layout.rightStick, pt.x, pt.y);
                 rightState.rawX = nR.dx;
                 rightState.rawY = nR.dy;
@@ -2847,7 +2958,7 @@
         );
 
         function onTouchEnd(e) {
-          if (e.target === canvas) e.preventDefault();
+          if (e.currentTarget === canvas && e.cancelable) e.preventDefault();
           lastTouchAt = performance.now();
           for (var i = 0; i < e.changedTouches.length; i += 1) {
             var t = e.changedTouches[i];
@@ -2860,19 +2971,46 @@
             if (rightState.touchId === t.identifier) resetStick('right');
           }
           reconcileActiveTouches(e.touches);
-          if (e.touches.length === 0) {
-            resetAllControls();
-          }
         }
         canvas.addEventListener('touchend', onTouchEnd, { passive: false });
         canvas.addEventListener('touchcancel', onTouchEnd, { passive: false });
-        window.addEventListener('touchend', onTouchEnd, { passive: true });
-        window.addEventListener('touchcancel', onTouchEnd, { passive: true });
+        window.addEventListener('touchend', onTouchEnd, { capture: true, passive: true });
+        window.addEventListener('touchcancel', onTouchEnd, { capture: true, passive: true });
         canvas.addEventListener('pointercancel', resetAllControls, { passive: true });
         canvas.addEventListener('lostpointercapture', resetAllControls, { passive: true });
 
+        function isSyntheticMouse(e) {
+          if (e && e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return true;
+          return lastTouchAt > 0 && performance.now() - lastTouchAt < 3000;
+        }
+
+        function onMouseUpAll() {
+          if (activeMouseBtn) {
+            var n = activeMouseBtn;
+            activeMouseBtn = null;
+            releaseBtn(n);
+          }
+          if (leftState.mouseActive) resetStick('left');
+          if (rightState.mouseActive) resetStick('right');
+        }
+
+        window.addEventListener(
+          'pointercancel',
+          function (e) {
+            if (e.pointerType !== 'mouse') resetAllControls();
+          },
+          { capture: true, passive: true }
+        );
+        window.addEventListener(
+          'pointerup',
+          function (e) {
+            if (e.pointerType === 'mouse') onMouseUpAll();
+          },
+          { capture: true, passive: true }
+        );
+
         canvas.addEventListener('mousedown', function (e) {
-          if (performance.now() - lastTouchAt < 900) return;
+          if (isSyntheticMouse(e)) return;
           if (e.button !== 0 || !layout) return;
           e.preventDefault();
           var pt = localPt(e.clientX, e.clientY);
@@ -2901,7 +3039,11 @@
         window.addEventListener(
           'mousemove',
           function (e) {
-            if (performance.now() - lastTouchAt < 900 || !layout) return;
+            if (isSyntheticMouse(e) || !layout) return;
+            if ((leftState.mouseActive || rightState.mouseActive || activeMouseBtn) && (e.buttons & 1) === 0) {
+              onMouseUpAll();
+              return;
+            }
             if (leftState.mouseActive) {
               var ptL = localPt(e.clientX, e.clientY);
               var nL = normStick(layout.leftStick, ptL.x, ptL.y);
@@ -2922,15 +3064,8 @@
           { passive: true }
         );
 
-        window.addEventListener('mouseup', function () {
-          if (activeMouseBtn) {
-            var n = activeMouseBtn;
-            activeMouseBtn = null;
-            releaseBtn(n);
-          }
-          if (leftState.mouseActive) resetStick('left');
-          if (rightState.mouseActive) resetStick('right');
-        });
+        window.addEventListener('mouseup', onMouseUpAll);
+        document.addEventListener('mouseleave', onMouseUpAll);
 
         window.addEventListener('blur', resetAllControls);
         window.addEventListener('pagehide', resetAllControls);
