@@ -181,10 +181,16 @@ export class GamepadManager {
     try {
       const list = navigator.getGamepads();
       const active: Gamepad[] = [];
+      const seenDevices = new Set<string>();
       for (let i = 0; i < list.length; i += 1) {
         const gp = list[i];
         // Real controllers (DualSense, DS4, Xbox) expose both >=2 axes and >=8 buttons
         if (gp && gp.connected && gp.axes.length >= 2 && gp.buttons.length >= 8) {
+          // Some Chromium builds expose the same physical pad through two
+          // entries. Poll only one copy to avoid duplicate/contradictory state.
+          const identity = `${gp.id}|${gp.mapping}|${gp.axes.length}|${gp.buttons.length}`;
+          if (seenDevices.has(identity)) continue;
+          seenDevices.add(identity);
           active.push(gp);
         }
       }
@@ -376,7 +382,7 @@ export class GamepadManager {
       const now = performance.now();
       if (now - this.lastRawStateLogAt >= 200) {
         this.lastRawStateLogAt = now;
-        console.warn('[Gamepad] Transição física', {
+        console.warn('[Gamepad] Transição física', JSON.stringify({
           mapped: changedButtons,
           pads: pads.map((gp) => ({
             id: gp.id,
@@ -388,7 +394,7 @@ export class GamepadManager {
               value: Number(button.value.toFixed(3)),
             })).filter((button) => button.pressed || button.value > 0.05),
           })),
-        });
+        }));
       }
     }
 
@@ -397,7 +403,7 @@ export class GamepadManager {
     const now = performance.now();
     if (now - this.lastRawStateLogAt >= 1000) {
       this.lastRawStateLogAt = now;
-      console.debug('[Gamepad] Amostra bruta', pads.map((gp) => ({
+      console.debug('[Gamepad] Amostra bruta', JSON.stringify(pads.map((gp) => ({
         id: gp.id,
         mapping: gp.mapping || '(não padronizado)',
         axes: Array.from(gp.axes, (axis) => Number(axis.toFixed(3))),
@@ -406,7 +412,7 @@ export class GamepadManager {
           pressed: button.pressed,
           value: Number(button.value.toFixed(3)),
         })),
-      })));
+      }))));
     }
 
     const leftChanged = bestLeftX !== this.prevLeftX || bestLeftY !== this.prevLeftY;
