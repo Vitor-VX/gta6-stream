@@ -103,7 +103,9 @@ function shapeGamepadStick(
 
 function detectNonStandardProfile(gp: Gamepad): PadAxisProfile {
   const axes = gp.axes;
-  const sonyRawButtons = /sony|dualsense|dualshock|wireless controller|054c/i.test(gp.id || '');
+  // "Wireless Controller" is also used by non-Sony pads on some browsers.
+  // Treating that generic name as Sony swaps face-button mappings (A/B/X/Y).
+  const sonyRawButtons = /sony|dualsense|dualshock|vendor:\s*054c|^054c/i.test(gp.id || '');
 
   const isRestTrigger = (idx: number) => idx < axes.length && (axes[idx] ?? 0) <= -0.75;
   const isCentered = (idx: number) => idx < axes.length && Math.abs(axes[idx] ?? 0) < 0.65;
@@ -159,6 +161,7 @@ export class GamepadManager {
   private discoveryTimer: number | null = null;
   private connectedIndices = new Set<number>();
   private detectedProfiles = new Map<string, PadAxisProfile>();
+  private loggedProfiles = new Set<string>();
 
   private prevButtons = new Set<string>();
   private prevLeftX = 0;
@@ -262,6 +265,17 @@ export class GamepadManager {
       if (gp.axes.length < 2 || buttons.length < 8) continue;
 
       const profile = this.getProfileForPad(gp);
+      const profileKey = `${gp.index}:${gp.id}`;
+      if (!this.loggedProfiles.has(profileKey)) {
+        this.loggedProfiles.add(profileKey);
+        console.info('[Gamepad] Perfil físico detectado', {
+          id: gp.id,
+          mapping: gp.mapping || '(não padronizado)',
+          axes: Array.from(gp.axes, (axis) => Number(axis.toFixed(2))),
+          buttonCount: gp.buttons.length,
+          profile,
+        });
+      }
       const btnMap =
         profile && profile.sonyRawButtons ? SONY_RAW_BUTTON_MAP : STANDARD_BUTTON_MAP;
 
@@ -471,6 +485,7 @@ export class GamepadManager {
 
     this.connectedIndices.clear();
     this.detectedProfiles.clear();
+    this.loggedProfiles.clear();
     this.resetState();
   }
 }
