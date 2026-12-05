@@ -292,13 +292,17 @@ export class GamepadManager {
         // Non-standard Bluetooth/USB controllers occasionally expose D-pad via axes or POV hat
         if (buttons.length <= 14) {
           if (gp.axes.length === 10 && Number.isFinite(gp.axes[9])) {
-            // Android/Linux POV hat encoding (-1 = up, -0.428 = right, 0.142 = down, 0.714 = left, >1 = centered)
+            // Android/Linux POV hat encoding (-1 = up, -0.428 = right, 0.142 = down, 0.714 = left, >1 = centered).
+            // Test the neutral value first; the upward range otherwise catches 1.0.
             const hat = gp.axes[9];
-            if (hat <= 1.05) {
-              if (hat < -0.75 || hat > 0.85) nextButtons.add('DpadUp');
-              if (hat > -0.65 && hat < 0.05) nextButtons.add('DpadRight');
-              if (hat > -0.15 && hat < 0.5) nextButtons.add('DpadDown');
-              if (hat > 0.35 && hat <= 1.05) nextButtons.add('DpadLeft');
+            if (hat <= 1.05 && hat < -0.75) {
+              nextButtons.add('DpadUp');
+            } else if (hat <= 1.05 && hat > -0.65 && hat < 0.05) {
+              nextButtons.add('DpadRight');
+            } else if (hat <= 1.05 && hat > -0.15 && hat < 0.5) {
+              nextButtons.add('DpadDown');
+            } else if (hat <= 1.05 && hat > 0.35) {
+              nextButtons.add('DpadLeft');
             }
           } else if (gp.axes.length >= 8 && Math.abs(gp.axes[6] ?? 0) <= 1.01 && Math.abs(gp.axes[7] ?? 0) <= 1.01) {
             const dpadX = gp.axes[6] ?? 0;

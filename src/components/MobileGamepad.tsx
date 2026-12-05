@@ -483,7 +483,6 @@ export const MobileGamepad = memo(function MobileGamepad({
 
   const redrawRef = useRef<(() => void) | null>(null);
   const cleanupRef = useRef<{
-    onTouchEndOrCancel: (e: React.TouchEvent<HTMLCanvasElement>) => void;
     onPointerCancelOrLost: (e: React.PointerEvent<HTMLCanvasElement>) => void;
   } | null>(null);
 
@@ -795,10 +794,6 @@ export const MobileGamepad = memo(function MobileGamepad({
     };
 
     cleanupRef.current = {
-      onTouchEndOrCancel: (e: React.TouchEvent<HTMLCanvasElement>) => {
-        lastTouchAt = performance.now();
-        reconcileActiveTouches(e.nativeEvent.touches);
-      },
       onPointerCancelOrLost: (e: React.PointerEvent<HTMLCanvasElement>) => {
         if (e.pointerType !== 'mouse') {
           if (leftState.touchId !== null) resetStick('left');
@@ -913,8 +908,8 @@ export const MobileGamepad = memo(function MobileGamepad({
 
     canvas.addEventListener('touchstart', handleTouchStart, { passive: false });
     canvas.addEventListener('touchmove', handleTouchMove, { passive: false });
-    canvas.addEventListener('touchend', handleTouchEnd, { passive: false });
-    canvas.addEventListener('touchcancel', handleTouchEnd, { passive: false });
+    // Use one touch-end path at window capture so releases are handled even when
+    // the finger leaves the canvas, without reconciling the same event twice.
     canvas.addEventListener('mousedown', handleMouseDown);
     canvas.addEventListener('contextmenu', handleContextMenu);
     canvas.addEventListener('wheel', handleWheel, { passive: true });
@@ -938,8 +933,6 @@ export const MobileGamepad = memo(function MobileGamepad({
       ro.disconnect();
       canvas.removeEventListener('touchstart', handleTouchStart);
       canvas.removeEventListener('touchmove', handleTouchMove);
-      canvas.removeEventListener('touchend', handleTouchEnd);
-      canvas.removeEventListener('touchcancel', handleTouchEnd);
       canvas.removeEventListener('mousedown', handleMouseDown);
       canvas.removeEventListener('contextmenu', handleContextMenu);
       canvas.removeEventListener('wheel', handleWheel);
@@ -962,8 +955,6 @@ export const MobileGamepad = memo(function MobileGamepad({
       ref={canvasRef}
       className={dockBelow ? styles.canvasDock : styles.canvasOverlay}
       aria-label="Controle virtual na tela"
-      onTouchEnd={(e) => cleanupRef.current?.onTouchEndOrCancel(e)}
-      onTouchCancel={(e) => cleanupRef.current?.onTouchEndOrCancel(e)}
       onPointerCancel={(e) => cleanupRef.current?.onPointerCancelOrLost(e)}
       onLostPointerCapture={(e) => cleanupRef.current?.onPointerCancelOrLost(e)}
       onPointerUp={(e) => {
