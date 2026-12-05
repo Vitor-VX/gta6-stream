@@ -168,6 +168,7 @@ export class GamepadManager {
   private prevLeftY = 0;
   private prevRightX = 0;
   private prevRightY = 0;
+  private lastRawStateLogAt = 0;
 
   constructor(callbacks: GamepadManagerCallbacks) {
     this.callbacks = callbacks;
@@ -356,10 +357,12 @@ export class GamepadManager {
       }
     }
 
+    const changedButtons: string[] = [];
     for (const name of ALL_MAPPED_BUTTONS) {
       const wasHeld = this.prevButtons.has(name);
       const isHeld = nextButtons.has(name);
       if (wasHeld !== isHeld) {
+        changedButtons.push(`${name}:${isHeld ? 'down' : 'up'}`);
         if (isHeld) {
           this.prevButtons.add(name);
         } else {
@@ -367,6 +370,43 @@ export class GamepadManager {
         }
         this.callbacks.onPadButton(name, isHeld);
       }
+    }
+
+    if (changedButtons.length > 0) {
+      const now = performance.now();
+      if (now - this.lastRawStateLogAt >= 200) {
+        this.lastRawStateLogAt = now;
+        console.warn('[Gamepad] Transição física', {
+          mapped: changedButtons,
+          pads: pads.map((gp) => ({
+            id: gp.id,
+            mapping: gp.mapping || '(não padronizado)',
+            axes: Array.from(gp.axes, (axis) => Number(axis.toFixed(3))),
+            buttons: Array.from(gp.buttons, (button, index) => ({
+              index,
+              pressed: button.pressed,
+              value: Number(button.value.toFixed(3)),
+            })).filter((button) => button.pressed || button.value > 0.05),
+          })),
+        });
+      }
+    }
+
+    // Keep a short raw sample even when the mapped state does not change.
+    // This distinguishes a noisy Gamepad API value from a mapping/transport bug.
+    const now = performance.now();
+    if (now - this.lastRawStateLogAt >= 1000) {
+      this.lastRawStateLogAt = now;
+      console.debug('[Gamepad] Amostra bruta', pads.map((gp) => ({
+        id: gp.id,
+        mapping: gp.mapping || '(não padronizado)',
+        axes: Array.from(gp.axes, (axis) => Number(axis.toFixed(3))),
+        buttons: Array.from(gp.buttons, (button, index) => ({
+          index,
+          pressed: button.pressed,
+          value: Number(button.value.toFixed(3)),
+        })),
+      })));
     }
 
     const leftChanged = bestLeftX !== this.prevLeftX || bestLeftY !== this.prevLeftY;
