@@ -169,6 +169,7 @@ export class GamepadManager {
   private prevRightX = 0;
   private prevRightY = 0;
   private lastRawStateLogAt = 0;
+  private lastTransitionLogAt = 0;
 
   constructor(callbacks: GamepadManagerCallbacks) {
     this.callbacks = callbacks;
@@ -186,11 +187,6 @@ export class GamepadManager {
         const gp = list[i];
         // Real controllers (DualSense, DS4, Xbox) expose both >=2 axes and >=8 buttons
         if (gp && gp.connected && gp.axes.length >= 2 && gp.buttons.length >= 8) {
-          // Some Chromium builds expose the same physical pad through two
-          // entries. Poll only one copy to avoid duplicate/contradictory state.
-          const identity = `${gp.id}|${gp.mapping}|${gp.axes.length}|${gp.buttons.length}`;
-          if (seenDevices.has(identity)) continue;
-          seenDevices.add(identity);
           active.push(gp);
         }
       }
@@ -260,6 +256,9 @@ export class GamepadManager {
     if (pads.length === 0) return;
 
     const nextButtons = new Set<string>();
+    // One browser session controls one player. If the same physical controller
+    // is exposed through multiple browser entries, merge button state by OR and
+    // use the strongest stick reading below instead of emitting duplicate events.
     let bestLeftX = 0;
     let bestLeftY = 0;
     let bestLeftMag = 0;
@@ -380,8 +379,8 @@ export class GamepadManager {
 
     if (changedButtons.length > 0) {
       const now = performance.now();
-      if (now - this.lastRawStateLogAt >= 200) {
-        this.lastRawStateLogAt = now;
+      if (now - this.lastTransitionLogAt >= 200) {
+        this.lastTransitionLogAt = now;
         console.warn('[Gamepad] Transição física', JSON.stringify({
           mapped: changedButtons,
           pads: pads.map((gp) => ({
@@ -403,7 +402,7 @@ export class GamepadManager {
     const now = performance.now();
     if (now - this.lastRawStateLogAt >= 1000) {
       this.lastRawStateLogAt = now;
-      console.debug('[Gamepad] Amostra bruta', JSON.stringify(pads.map((gp) => ({
+      console.info('[Gamepad] Amostra bruta', JSON.stringify(pads.map((gp) => ({
         id: gp.id,
         mapping: gp.mapping || '(não padronizado)',
         axes: Array.from(gp.axes, (axis) => Number(axis.toFixed(3))),
