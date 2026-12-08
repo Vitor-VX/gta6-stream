@@ -10,7 +10,7 @@ interface TelemetryPanelProps {
 
 export const TelemetryPanel = memo(function TelemetryPanel({
   telemetryRef,
-  controlDiagnosticsRef,
+  controlDiagnosticsRef, 
 }: TelemetryPanelProps) {
   const captureRef = useRef<HTMLSpanElement | null>(null);
   const pipeRef = useRef<HTMLSpanElement | null>(null);
