@@ -11,6 +11,20 @@ let ctx2d = null;
 let renderBackend = null;
 let running = false;
 
+let inflightRead = null;
+let pendingWorkerFrame = null;
+let pendingFrameReadAt = 0;
+let awaitingDraw = false;
+let awaitingDrawSince = 0;
+let drawAckTimer = null;
+let notifiedStart = false;
+let droppedWorkerFrames = 0;
+
+const MAX_READER_DRAIN = 16;
+const DRAW_ACK_TIMEOUT_MS = 24;
+const DRAIN_SENTINEL = {};
+const DRAIN_SENTINEL_PROMISE = Promise.resolve(DRAIN_SENTINEL);
+
 const VERT_SRC = [
   'attribute vec2 a_pos;',
   'varying vec2 v_uv;',
@@ -28,6 +42,13 @@ const FRAG_SRC = [
   '  gl_FragColor = texture2D(u_tex, v_uv);',
   '}',
 ].join('\n');
+
+function safeCloseFrame(frame) {
+  if (!frame) return;
+  try {
+    frame.close();
+  } catch (e) {}
+}
 
 function compileShader(context, type, source) {
   const shader = context.createShader(type);
@@ -194,8 +215,101 @@ function drawFrameToBitmap(videoFrame, width, height) {
   return null;
 }
 
+function clearDrawAckTimer() {
+  if (drawAckTimer !== null) {
+    clearTimeout(drawAckTimer);
+    drawAckTimer = null;
+  }
+}
+
+function flushPendingFrame() {
+  if (!running || !pendingWorkerFrame) return;
+
+  if (awaitingDraw) {
+    if (performance.now() - awaitingDrawSince < DRAW_ACK_TIMEOUT_MS) {
+      return;
+    }
+    awaitingDraw = false;
+    clearDrawAckTimer();
+  }
+
+  const videoFrame = pendingWorkerFrame;
+  const workerReadAt = pendingFrameReadAt || performance.now();
+  pendingWorkerFrame = null;
+  pendingFrameReadAt = 0;
+
+  const processStart = performance.now();
+  try {
+    const w = videoFrame.displayWidth || videoFrame.codedWidth || 1920;
+    const h = videoFrame.displayHeight || videoFrame.codedHeight || 1080;
+    const bitmap = drawFrameToBitmap(videoFrame, w, h);
+
+    if (bitmap) {
+      const workerDoneAt = performance.now();
+      const workerProcessMs = Math.max(0, workerDoneAt - processStart);
+      const dropped = droppedWorkerFrames;
+      droppedWorkerFrames = 0;
+
+      if (!notifiedStart) {
+        notifiedStart = true;
+        self.postMessage({ type: 'started', width: w, height: h, backend: renderBackend });
+      }
+
+      awaitingDraw = true;
+      awaitingDrawSince = workerDoneAt;
+      clearDrawAckTimer();
+      drawAckTimer = setTimeout(function () {
+        drawAckTimer = null;
+        if (!running) return;
+        awaitingDraw = false;
+        flushPendingFrame();
+      }, DRAW_ACK_TIMEOUT_MS);
+
+      self.postMessage(
+        {
+          type: 'frame',
+          bitmap: bitmap,
+          width: w,
+          height: h,
+          workerReadAt: workerReadAt,
+          workerDoneAt: workerDoneAt,
+          workerProcessMs: workerProcessMs,
+          droppedWorkerFrames: dropped,
+        },
+        [bitmap]
+      );
+    }
+  } finally {
+    safeCloseFrame(videoFrame);
+  }
+}
+
 function cleanup() {
   running = false;
+  clearDrawAckTimer();
+  awaitingDraw = false;
+  awaitingDrawSince = 0;
+  notifiedStart = false;
+  droppedWorkerFrames = 0;
+
+  if (pendingWorkerFrame) {
+    safeCloseFrame(pendingWorkerFrame);
+    pendingWorkerFrame = null;
+    pendingFrameReadAt = 0;
+  }
+
+  if (inflightRead) {
+    const strayRead = inflightRead;
+    inflightRead = null;
+    strayRead
+      .then(function (res) {
+        if (res && !res.done && res.value) {
+          safeCloseFrame(res.value);
+        }
+      })
+      .catch(function () {});
+  }
+
   if (reader) {
     try {
       reader.cancel().catch(function () {});
@@ -231,42 +345,74 @@ async function startStream(track) {
   running = true;
 
   try {
-    const processor = new MediaStreamTrackProcessor({ track: track });
+    let processor;
+    try {
+      processor = new MediaStreamTrackProcessor({ track: track, maxBufferSize: 1 });
+    } catch (e) {
+      processor = new MediaStreamTrackProcessor({ track: track });
+    }
     reader = processor.readable.getReader();
-    let notifiedStart = false;
+    inflightRead = reader.read();
 
-    while (running) {
-      const result = await reader.read();
-      if (result.done || !result.value) break;
+    while (running && inflightRead) {
+      const firstResult = await inflightRead;
+      inflightRead = null;
 
-      const videoFrame = result.value;
-      const workerReadAt = performance.now();
-
-      try {
-        const w = videoFrame.displayWidth || videoFrame.codedWidth || 1920;
-        const h = videoFrame.displayHeight || videoFrame.codedHeight || 1080;
-        const bitmap = drawFrameToBitmap(videoFrame, w, h);
-
-        if (bitmap) {
-          if (!notifiedStart) {
-            notifiedStart = true;
-            self.postMessage({ type: 'started', width: w, height: h, backend: renderBackend });
-          }
-
-          self.postMessage(
-            {
-              type: 'frame',
-              bitmap: bitmap,
-              width: w,
-              height: h,
-              workerReadAt: workerReadAt,
-            },
-            [bitmap]
-          );
+      if (!running || !firstResult || firstResult.done || !firstResult.value) {
+        if (firstResult && !firstResult.done && firstResult.value) {
+          safeCloseFrame(firstResult.value);
         }
-      } finally {
-        videoFrame.close();
+        break;
       }
+
+      let latestFrame = firstResult.value;
+      let latestReadAt = performance.now();
+
+      // Drain any already-queued VideoFrames in the ReadableStream without blocking
+      for (let i = 0; i < MAX_READER_DRAIN && running && reader; i += 1) {
+        const nextRead = reader.read();
+        const raceResult = await Promise.race([nextRead, DRAIN_SENTINEL_PROMISE]);
+
+        if (raceResult === DRAIN_SENTINEL) {
+          inflightRead = nextRead;
+          break;
+        }
+
+        if (!running) {
+          if (raceResult && !raceResult.done && raceResult.value) {
+            safeCloseFrame(raceResult.value);
+          }
+          break;
+        }
+
+        if (!raceResult || raceResult.done || !raceResult.value) {
+          inflightRead = null;
+          break;
+        }
+
+        safeCloseFrame(latestFrame);
+        droppedWorkerFrames += 1;
+        latestFrame = raceResult.value;
+        latestReadAt = performance.now();
+      }
+
+      if (!running) {
+        safeCloseFrame(latestFrame);
+        break;
+      }
+
+      if (!inflightRead && reader) {
+        inflightRead = reader.read();
+      }
+
+      if (pendingWorkerFrame) {
+        safeCloseFrame(pendingWorkerFrame);
+        droppedWorkerFrames += 1;
+      }
+      pendingWorkerFrame = latestFrame;
+      pendingFrameReadAt = latestReadAt;
+
+      flushPendingFrame();
     }
   } catch (err) {
     if (running) {
@@ -286,6 +432,10 @@ self.onmessage = function (event) {
 
   if (data.type === 'start' && data.track) {
     void startStream(data.track);
+  } else if (data.type === 'drawn') {
+    awaitingDraw = false;
+    clearDrawAckTimer();
+    flushPendingFrame();
   } else if (data.type === 'stop') {
     cleanup();
   }

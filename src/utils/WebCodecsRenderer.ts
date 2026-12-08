@@ -1,8 +1,27 @@
 export type VideoRendererMode = 'webcodecs' | 'video';
 
+export interface WebCodecsFrameMetrics {
+  workerReadAt: number;
+  workerDoneAt: number;
+  workerProcessMs: number;
+  canvasWaitMs: number;
+  renderTotalMs: number;
+  drawnAt: number;
+  droppedWorkerFrames: number;
+  droppedMainFrames: number;
+}
+
 export interface WebCodecsRendererOptions {
   onModeChange?: (mode: VideoRendererMode, reason?: string) => void;
   onRenderDelayMs?: (delayMs: number) => void;
+  onFrameMetrics?: (metrics: WebCodecsFrameMetrics) => void;
+}
+
+interface PendingFrameMeta {
+  workerReadAt: number;
+  workerDoneAt: number;
+  workerProcessMs: number;
+  droppedWorkerFrames: number;
 }
 
 export function isWebCodecsStreamSupported(): boolean {
@@ -24,7 +43,8 @@ export class WebCodecsRenderer {
   private pendingBitmap: ImageBitmap | null = null;
   private pendingWidth = 0;
   private pendingHeight = 0;
-  private pendingWorkerReadAt = 0;
+  private pendingMeta: PendingFrameMeta | null = null;
+  private droppedMainFrames = 0;
   private rafId = 0;
 
   private attachedVideoTrackId: string | null = null;
@@ -108,6 +128,9 @@ export class WebCodecsRenderer {
           width?: number;
           height?: number;
           workerReadAt?: number;
+          workerDoneAt?: number;
+          workerProcessMs?: number;
+          droppedWorkerFrames?: number;
           reason?: string;
         };
         if (!msg) return;
@@ -129,17 +152,36 @@ export class WebCodecsRenderer {
         }
 
         if (msg.type === 'frame' && msg.bitmap) {
+          if (typeof document !== 'undefined' && document.hidden) {
+            try {
+              msg.bitmap.close();
+            } catch {
+              void 0;
+            }
+            this.droppedMainFrames += 1;
+            this.notifyWorkerDrawn();
+            return;
+          }
+
           if (this.pendingBitmap) {
             try {
               this.pendingBitmap.close();
             } catch {
               void 0;
             }
+            this.droppedMainFrames += 1;
           }
+
           this.pendingBitmap = msg.bitmap;
           this.pendingWidth = msg.width || msg.bitmap.width;
           this.pendingHeight = msg.height || msg.bitmap.height;
-          this.pendingWorkerReadAt = msg.workerReadAt || 0;
+          this.pendingMeta = {
+            workerReadAt: msg.workerReadAt || 0,
+            workerDoneAt: msg.workerDoneAt || 0,
+            workerProcessMs: msg.workerProcessMs || 0,
+            droppedWorkerFrames:
+              (this.pendingMeta?.droppedWorkerFrames ?? 0) + (msg.droppedWorkerFrames || 0),
+          };
           this.scheduleDraw();
           return;
         }
@@ -168,6 +210,15 @@ export class WebCodecsRenderer {
       this.triggerFallbackFromClone(
         err instanceof Error ? err.message : 'Falha ao transferir MediaStreamTrack para Worker.'
       );
+    }
+  }
+
+  private notifyWorkerDrawn(): void {
+    if (!this.worker) return;
+    try {
+      this.worker.postMessage({ type: 'drawn' });
+    } catch {
+      void 0;
     }
   }
 
@@ -249,8 +300,15 @@ export class WebCodecsRenderer {
     this.rafId = window.requestAnimationFrame(() => {
       this.rafId = 0;
       const bmp = this.pendingBitmap;
+      const meta = this.pendingMeta;
+      const droppedMain = this.droppedMainFrames;
       this.pendingBitmap = null;
-      if (!bmp) return;
+      this.pendingMeta = null;
+      this.droppedMainFrames = 0;
+      if (!bmp) {
+        this.notifyWorkerDrawn();
+        return;
+      }
 
       try {
         const canvas = this.canvasEl;
@@ -263,8 +321,23 @@ export class WebCodecsRenderer {
             canvas.height = h;
           }
           ctx.drawImage(bmp, 0, 0, w, h);
-          if (this.pendingWorkerReadAt > 0 && this.options.onRenderDelayMs) {
-            this.options.onRenderDelayMs(Math.max(0, performance.now() - this.pendingWorkerReadAt));
+
+          const drawnAt = performance.now();
+          if (meta && meta.workerReadAt > 0) {
+            const renderTotalMs = Math.max(0, drawnAt - meta.workerReadAt);
+            const canvasWaitMs =
+              meta.workerDoneAt > 0 ? Math.max(0, drawnAt - meta.workerDoneAt) : renderTotalMs;
+            this.options.onRenderDelayMs?.(renderTotalMs);
+            this.options.onFrameMetrics?.({
+              workerReadAt: meta.workerReadAt,
+              workerDoneAt: meta.workerDoneAt,
+              workerProcessMs: meta.workerProcessMs,
+              canvasWaitMs,
+              renderTotalMs,
+              drawnAt,
+              droppedWorkerFrames: meta.droppedWorkerFrames,
+              droppedMainFrames: droppedMain,
+            });
           }
         }
       } finally {
@@ -273,6 +346,7 @@ export class WebCodecsRenderer {
         } catch {
           void 0;
         }
+        this.notifyWorkerDrawn();
       }
     });
   }
@@ -291,6 +365,8 @@ export class WebCodecsRenderer {
       }
       this.pendingBitmap = null;
     }
+    this.pendingMeta = null;
+    this.droppedMainFrames = 0;
     if (this.worker) {
       try {
         this.worker.postMessage({ type: 'stop' });

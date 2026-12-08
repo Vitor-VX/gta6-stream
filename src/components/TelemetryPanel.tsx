@@ -18,6 +18,7 @@ export const TelemetryPanel = memo(function TelemetryPanel({
   const lossDecodeRef = useRef<HTMLSpanElement | null>(null);
   const jbRef = useRef<HTMLSpanElement | null>(null);
   const renderDelayRef = useRef<HTMLSpanElement | null>(null);
+  const inputFrameRef = useRef<HTMLSpanElement | null>(null);
   const pongAckRef = useRef<HTMLSpanElement | null>(null);
   const totalRef = useRef<HTMLSpanElement | null>(null);
   const peerIceRef = useRef<HTMLSpanElement | null>(null);
@@ -62,7 +63,13 @@ export const TelemetryPanel = memo(function TelemetryPanel({
         jbRef.current.textContent = `${t.jitterBufferMs.toFixed(1)} ms (pico ${t.maxJitterBufferMs.toFixed(1)}ms)`;
       }
       if (renderDelayRef.current) {
-        renderDelayRef.current.textContent = `${t.renderDelayMs.toFixed(1)} ms (pico ${t.maxRenderDelayMs.toFixed(1)}ms)`;
+        renderDelayRef.current.textContent = `${t.renderDelayMs.toFixed(1)} ms (W ${t.workerProcessMs.toFixed(1)} · C ${t.canvasWaitMs.toFixed(1)} · drop ${t.droppedFrames})`;
+      }
+      if (inputFrameRef.current) {
+        inputFrameRef.current.textContent =
+          t.inputToFrameMs > 0
+            ? `${t.inputToFrameMs.toFixed(1)} ms (rede/host ~${t.netHostEstimateMs.toFixed(1)})`
+            : 'aguardando comando';
       }
       if (pongAckRef.current) {
         pongAckRef.current.textContent = `${t.pongRttMs.toFixed(1)} / ${t.inputRttMs.toFixed(1)} ms`;
@@ -144,9 +151,15 @@ export const TelemetryPanel = memo(function TelemetryPanel({
         </span>
       </div>
       <div className={styles.hudMetric}>
-        <span className={styles.hudLabel}>Render Delay</span>
+        <span className={styles.hudLabel}>Render Browser (W/C/Drop)</span>
         <span ref={renderDelayRef} className={styles.hudVal}>
-          0.0 ms (pico 0.0ms)
+          0.0 ms (W 0.0 · C 0.0 · drop 0)
+        </span>
+      </div>
+      <div className={styles.hudMetric}>
+        <span className={styles.hudLabel}>Input → Vídeo (E2E)</span>
+        <span ref={inputFrameRef} className={styles.hudVal}>
+          aguardando comando
         </span>
       </div>
       <div className={styles.hudMetric}>

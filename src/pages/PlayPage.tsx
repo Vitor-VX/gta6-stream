@@ -15,6 +15,10 @@ import {
 } from 'lucide-react';
 import type { PublicUser, ServerStateSnapshot } from '../../shared/types';
 import { MobileGamepad } from '../components/MobileGamepad';
+import {
+  OptimisticInputOverlay,
+  type OptimisticInputHandle,
+} from '../components/OptimisticInputOverlay';
 import { LivePerfStrip, TelemetryPanel } from '../components/TelemetryPanel';
 import { WhepVideoSurface } from '../components/WhepVideoSurface';
 import { useStreamSocket, type ControlResetInfo } from '../hooks/useStreamSocket';
@@ -51,6 +55,7 @@ export function PlayPage({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const focusLayerRef = useRef<HTMLDivElement | null>(null);
+  const optimisticRef = useRef<OptimisticInputHandle | null>(null);
   const timerValueRef = useRef<HTMLSpanElement | null>(null);
   const phaseEndsAtRef = useRef<number | null>(initialPhaseEndsAt);
   const lastClientPosRef = useRef<{ x: number | null; y: number | null }>({ x: null, y: null });
@@ -103,6 +108,13 @@ export function PlayPage({
     telemetryEnabled,
     videoRef,
     canvasRef,
+    onPhysicalInputVisual: (event) => {
+      if (event.kind === 'pad') {
+        optimisticRef.current?.triggerPadButton(event.button, event.pressed);
+      } else {
+        optimisticRef.current?.triggerStick(event.stick, event.x, event.y);
+      }
+    },
   });
 
   const inputModeRef = useRef<InputMode>(inputMode);
@@ -280,6 +292,7 @@ export function PlayPage({
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
       if (event.repeat) return;
       event.preventDefault();
+      optimisticRef.current?.triggerKey(event.code, true);
       inputActionsRef.current.setKeyHeld(event.code, true);
     };
 
@@ -288,13 +301,17 @@ export function PlayPage({
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
       event.preventDefault();
+      optimisticRef.current?.triggerKey(event.code, false);
       inputActionsRef.current.setKeyHeld(event.code, false);
     };
 
     const handleMouseUp = (event: MouseEvent) => {
       if (endedRef.current || inputModeRef.current !== 'kbm') return;
       const button = (['left', 'middle', 'right'] as const)[event.button];
-      if (button) inputActionsRef.current.setMouseBtnHeld(button, false);
+      if (button) {
+        optimisticRef.current?.triggerMouse(button, false);
+        inputActionsRef.current.setMouseBtnHeld(button, false);
+      }
     };
 
     const handleRawPointer = (event: Event) => {
@@ -351,7 +368,19 @@ export function PlayPage({
       lastClientPosRef.current = { x: event.clientX, y: event.clientY };
       event.preventDefault();
       const btn = (['left', 'middle', 'right'] as const)[event.button];
-      if (btn) inputActionsRef.current.setMouseBtnHeld(btn, true);
+      if (btn) {
+        let normX = 0.5;
+        let normY = 0.5;
+        if (document.pointerLockElement !== layer) {
+          const rect = layer.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            normX = (event.clientX - rect.left) / rect.width;
+            normY = (event.clientY - rect.top) / rect.height;
+          }
+        }
+        optimisticRef.current?.triggerMouse(btn, true, normX, normY);
+        inputActionsRef.current.setMouseBtnHeld(btn, true);
+      }
     };
 
     const handleMouseLeave = () => {
@@ -430,6 +459,7 @@ export function PlayPage({
     const handleBlur = () => {
       lastClientPosRef.current = { x: null, y: null };
       lastTouchPosRef.current = { id: null, x: 0, y: 0 };
+      optimisticRef.current?.resetAll();
       inputActionsRef.current.releaseAll();
     };
 
@@ -654,6 +684,12 @@ export function PlayPage({
           className={`${styles.focusLayer} ${
             !modeChosen || inputMode !== 'kbm' ? styles.focusLayerWatchOnly : ''
           }`}
+        />
+
+        <OptimisticInputOverlay
+          ref={optimisticRef}
+          active={!endedMessage && modeChosen && inputMode !== 'mobile'}
+          mode={inputMode === 'dualsense' ? 'dualsense' : 'kbm'}
         />
 
         {showTurnBanner && !endedMessage && modeChosen && (

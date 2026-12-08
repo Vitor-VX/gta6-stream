@@ -386,14 +386,15 @@ function drawStick(
   spec: StickSpec,
   nx: number,
   ny: number,
-  isOverlay: boolean
+  isOverlay: boolean,
+  isActive = false
 ) {
   ctx.beginPath();
   ctx.arc(spec.cx, spec.cy, spec.r, 0, Math.PI * 2);
   ctx.fillStyle = isOverlay ? 'rgba(14, 14, 20, 0.28)' : 'rgba(14, 14, 18, 0.72)';
   ctx.fill();
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = spec.stroke;
+  ctx.lineWidth = isActive ? 2 : 1.5;
+  ctx.strokeStyle = isActive ? '#ff6a2b' : spec.stroke;
   ctx.stroke();
 
   ctx.save();
@@ -410,12 +411,27 @@ function drawStick(
   const ky = spec.cy + ny * maxOffset;
   const kr = spec.r * 0.44;
 
+  if (isActive) {
+    ctx.beginPath();
+    ctx.arc(kx, ky, kr + 4, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 77, 0, 0.24)';
+    ctx.fill();
+  }
+
   ctx.beginPath();
   ctx.arc(kx, ky, kr, 0, Math.PI * 2);
-  ctx.fillStyle = isOverlay ? 'rgba(35, 35, 44, 0.48)' : '#23232c';
+  ctx.fillStyle = isActive
+    ? 'rgba(255, 77, 0, 0.72)'
+    : isOverlay
+      ? 'rgba(35, 35, 44, 0.48)'
+      : '#23232c';
   ctx.fill();
   ctx.lineWidth = 2;
-  ctx.strokeStyle = isOverlay ? 'rgba(250, 250, 250, 0.54)' : 'rgba(250, 250, 250, 0.78)';
+  ctx.strokeStyle = isActive
+    ? '#ffffff'
+    : isOverlay
+      ? 'rgba(250, 250, 250, 0.54)'
+      : 'rgba(250, 250, 250, 0.78)';
   ctx.stroke();
 }
 
@@ -548,6 +564,13 @@ export const MobileGamepad = memo(function MobileGamepad({
       for (const btn of layout.buttons) {
         const isActive = (activeBtnCounts.get(btn.name) ?? 0) > 0;
         ctx.save();
+        if (isActive) {
+          const cx = btn.kind === 'circle' ? btn.cx : btn.x + btn.w / 2;
+          const cy = btn.kind === 'circle' ? btn.cy : btn.y + btn.h / 2;
+          ctx.translate(cx, cy);
+          ctx.scale(0.94, 0.94);
+          ctx.translate(-cx, -cy);
+        }
         if (btn.kind === 'circle') {
           ctx.beginPath();
           ctx.arc(btn.cx, btn.cy, btn.r, 0, Math.PI * 2);
@@ -555,23 +578,37 @@ export const MobileGamepad = memo(function MobileGamepad({
           drawRoundedRect(ctx, btn.x, btn.y, btn.w, btn.h, btn.radius);
         }
         ctx.fillStyle = isActive
-          ? 'rgba(255, 77, 0, 0.44)'
+          ? 'rgba(255, 77, 0, 0.58)'
           : isOverlay
             ? 'rgba(14, 14, 20, 0.34)'
             : 'rgba(18, 18, 24, 0.78)';
         ctx.fill();
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = isActive ? 2.2 : 1.5;
         ctx.strokeStyle = isActive
-          ? '#ff4d00'
+          ? '#ff824d'
           : btn.stroke || (isOverlay ? 'rgba(255, 255, 255, 0.32)' : 'rgba(255, 255, 255, 0.28)');
         ctx.stroke();
-        ctx.globalAlpha = isActive ? 0.96 : isOverlay ? 0.72 : 0.92;
+        ctx.globalAlpha = isActive ? 1 : isOverlay ? 0.72 : 0.92;
         drawButtonSymbol(ctx, btn);
         ctx.restore();
       }
 
-      drawStick(ctx, layout.leftStick, leftState.rawX, leftState.rawY, isOverlay);
-      drawStick(ctx, layout.rightStick, rightState.rawX, rightState.rawY, isOverlay);
+      drawStick(
+        ctx,
+        layout.leftStick,
+        leftState.rawX,
+        leftState.rawY,
+        isOverlay,
+        leftState.touchId !== null || leftState.mouseActive
+      );
+      drawStick(
+        ctx,
+        layout.rightStick,
+        rightState.rawX,
+        rightState.rawY,
+        isOverlay,
+        rightState.touchId !== null || rightState.mouseActive
+      );
 
       if (layout.isPortraitOverlay) {
         const bannerW = 224;
@@ -596,6 +633,13 @@ export const MobileGamepad = memo(function MobileGamepad({
       if (!rafDrawId) {
         rafDrawId = window.requestAnimationFrame(draw);
       }
+    };
+    const drawImmediate = () => {
+      if (rafDrawId) {
+        window.cancelAnimationFrame(rafDrawId);
+        rafDrawId = 0;
+      }
+      draw();
     };
     redrawRef.current = scheduleDraw;
 
@@ -631,7 +675,14 @@ export const MobileGamepad = memo(function MobileGamepad({
       activeBtnCounts.set(padName, prev + 1);
       if (prev === 0) {
         propsRef.current.onPadButton(padName, true);
-        scheduleDraw();
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          try {
+            navigator.vibrate(6);
+          } catch {
+            // ignore unsupported haptics
+          }
+        }
+        drawImmediate();
       }
     };
 
@@ -641,7 +692,7 @@ export const MobileGamepad = memo(function MobileGamepad({
         activeBtnCounts.delete(padName);
         if (prev > 0) {
           propsRef.current.onPadButton(padName, false);
-          scheduleDraw();
+          drawImmediate();
         }
       } else {
         activeBtnCounts.set(padName, prev - 1);
@@ -734,7 +785,7 @@ export const MobileGamepad = memo(function MobileGamepad({
           leftState.rawX = dx;
           leftState.rawY = dy;
           emitStick('left', true);
-          scheduleDraw();
+          drawImmediate();
         } else {
           if (rightState.touchId !== null) resetStick('right');
           rightState.touchId = tid;
@@ -743,7 +794,7 @@ export const MobileGamepad = memo(function MobileGamepad({
           rightState.rawX = dx;
           rightState.rawY = dy;
           emitStick('right', true);
-          scheduleDraw();
+          drawImmediate();
         }
       }
     };

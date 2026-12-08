@@ -7,6 +7,7 @@ import {
   sendControlIceCandidate,
 } from './api';
 import { GamepadManager } from './GamepadManager';
+import { recordInputEvent, recordInputPacketDispatched } from './latencyDebug';
 
 export const INPUT_POLL_INTERVAL_MS = 8; // 125Hz
 export const INPUT_PACKET_BYTES = 16;
@@ -134,6 +135,11 @@ export interface InputDataChannelOptions {
   onAck?: (ackSeq: number) => void;
   onTelemetryAck?: (info: InputTelemetryAckInfo) => void;
   onPhysicalGamepadConnectionChange?: (connectedCount: number) => void;
+  onPhysicalInputVisual?: (
+    event:
+      | { kind: 'pad'; button: string; pressed: boolean }
+      | { kind: 'stick'; stick: 'left' | 'right'; x: number; y: number }
+  ) => void;
 }
 
 // Global continuous input state & last server ACK tracker
@@ -221,9 +227,11 @@ export class InputDataChannel {
     this.gamepadManager = new GamepadManager({
       onPadButton: (buttonName, pressed) => {
         this.setPadButton(buttonName, pressed, 'physical');
+        this.options.onPhysicalInputVisual?.({ kind: 'pad', button: buttonName, pressed });
       },
       onStick: (stick, x, y) => {
         this.setStick(stick, x, y, 'physical');
+        this.options.onPhysicalInputVisual?.({ kind: 'stick', stick, x, y });
       },
       onConnectionChange: (count) => {
         this.options.onPhysicalGamepadConnectionChange?.(count);
@@ -357,6 +365,7 @@ export class InputDataChannel {
     if (pressed) {
       if (this.heldKeyCodes.has(code)) return;
       this.heldKeyCodes.add(code);
+      recordInputEvent(`key:${code}`);
     } else {
       if (!this.heldKeyCodes.delete(code)) return;
     }
@@ -368,6 +377,7 @@ export class InputDataChannel {
     if (pressed) {
       if (this.heldMouseButtons.has(button)) return;
       this.heldMouseButtons.add(button);
+      recordInputEvent(`mouse:${button}`);
     } else {
       if (!this.heldMouseButtons.delete(button)) return;
     }
@@ -415,6 +425,7 @@ export class InputDataChannel {
     if (pressed) {
       if (targetSet.has(buttonName)) return;
       targetSet.add(buttonName);
+      recordInputEvent(`pad:${buttonName}`);
     } else {
       if (!targetSet.delete(buttonName)) return;
     }
@@ -453,6 +464,11 @@ export class InputDataChannel {
     const prevY = stick === 'right' ? currentState.gamepad.rightY : currentState.gamepad.leftY;
     const wasActive = prevX !== 0 || prevY !== 0;
     const changed = nextX !== prevX || nextY !== prevY;
+    const isActiveNow = nextX !== 0 || nextY !== 0;
+
+    if (!wasActive && isActiveNow) {
+      recordInputEvent(`stick:${stick}`);
+    }
 
     if (stick === 'right') {
       currentState.gamepad.rightX = nextX;
@@ -525,6 +541,7 @@ export class InputDataChannel {
     }
     try {
       ch.send(buffer);
+      recordInputPacketDispatched();
     } catch {
       // ignore transient channel send error
     }

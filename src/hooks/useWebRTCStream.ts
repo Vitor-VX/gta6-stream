@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StreamMetricsSnapshot } from '../../shared/types';
 import { WebCodecsRenderer } from '../utils/WebCodecsRenderer';
 import { InputDataChannel } from '../utils/InputDataChannel';
+import { isLatencyDebugEnabled, recordFrameRendered } from '../utils/latencyDebug';
 
 const BACKEND_ORIGIN = 'https://trediogold.online';
 const ICE_SERVERS: RTCIceServer[] = [
@@ -47,6 +48,11 @@ export interface PipelineTelemetry {
   maxJitterBufferMs: number;
   renderDelayMs: number;
   maxRenderDelayMs: number;
+  workerProcessMs: number;
+  canvasWaitMs: number;
+  droppedFrames: number;
+  inputToFrameMs: number;
+  netHostEstimateMs: number;
   pongRttMs: number;
   inputRttMs: number;
   bridgeMs: number;
@@ -70,6 +76,11 @@ interface UseWebRTCStreamOptions {
   telemetryEnabled?: boolean;
   videoRef: React.RefObject<HTMLVideoElement | null>;
   canvasRef?: React.RefObject<HTMLCanvasElement | null>;
+  onPhysicalInputVisual?: (
+    event:
+      | { kind: 'pad'; button: string; pressed: boolean }
+      | { kind: 'stick'; stick: 'left' | 'right'; x: number; y: number }
+  ) => void;
 }
 
 function forceReceiverZeroBuffer(receiver: RTCRtpReceiver | null | undefined): void {
@@ -131,6 +142,7 @@ export function useWebRTCStream({
   telemetryEnabled = false,
   videoRef,
   canvasRef,
+  onPhysicalInputVisual,
 }: UseWebRTCStreamOptions) {
   const [videoPhase, setVideoPhase] = useState<VideoPhase>('idle');
   const [inputPhase, setInputPhase] = useState<InputPhase>('disconnected');
@@ -154,6 +166,11 @@ export function useWebRTCStream({
     maxJitterBufferMs: 0,
     renderDelayMs: 0,
     maxRenderDelayMs: 0,
+    workerProcessMs: 0,
+    canvasWaitMs: 0,
+    droppedFrames: 0,
+    inputToFrameMs: 0,
+    netHostEstimateMs: 0,
     pongRttMs: 0,
     inputRttMs: 0,
     bridgeMs: 0,
@@ -197,6 +214,9 @@ export function useWebRTCStream({
     Object.assign(controlDiagnosticsRef.current, patch, { updatedAt: Date.now() });
   }, []);
 
+  const physicalInputVisualRef = useRef(onPhysicalInputVisual);
+  physicalInputVisualRef.current = onPhysicalInputVisual;
+
   const getInputClient = useCallback((): InputDataChannel => {
     if (!inputClientRef.current) {
       inputClientRef.current = new InputDataChannel({
@@ -208,6 +228,9 @@ export function useWebRTCStream({
         },
         onPhysicalGamepadConnectionChange: (count) => {
           setPhysicalGamepadCount(count);
+        },
+        onPhysicalInputVisual: (event) => {
+          physicalInputVisualRef.current?.(event);
         },
         onTelemetryAck: (info) => {
           if (!telemetryEnabledRef.current) return;
@@ -319,6 +342,21 @@ export function useWebRTCStream({
           telemetryRef.current.maxRenderDelayMs,
           delayMs
         );
+      },
+      onFrameMetrics: (metrics) => {
+        const shouldTrack = telemetryEnabledRef.current || isLatencyDebugEnabled();
+        if (!shouldTrack) return;
+        const summary = recordFrameRendered(metrics);
+        telemetryRef.current.workerProcessMs = metrics.workerProcessMs;
+        telemetryRef.current.canvasWaitMs = metrics.canvasWaitMs;
+        telemetryRef.current.renderDelayMs = metrics.renderTotalMs;
+        telemetryRef.current.maxRenderDelayMs = Math.max(
+          telemetryRef.current.maxRenderDelayMs,
+          metrics.renderTotalMs
+        );
+        telemetryRef.current.droppedFrames = summary.droppedTotal;
+        telemetryRef.current.inputToFrameMs = summary.inputToFrameMs;
+        telemetryRef.current.netHostEstimateMs = summary.estimatedNetworkHostMs;
       },
     });
     rendererRef.current = renderer;

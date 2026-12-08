@@ -172,6 +172,12 @@
   white-space: nowrap;
 }
 
+.modeBtn:active,
+.toolBtn:active,
+.exitBtn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
 .stageWrap {
   position: relative;
   flex: 1;
@@ -311,6 +317,10 @@
 .modeChoiceCard:active {
   border-color: var(--accent-orange);
   background-color: var(--accent-orange-dim);
+}
+
+.modeChoiceCard:active {
+  transform: scale(0.98);
 }
 
 .modeChoiceHead {

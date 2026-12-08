@@ -407,6 +407,10 @@
   background-color: var(--accent-orange-dim);
 }
 
+.reconnectBtn:active {
+  transform: scale(0.96);
+}
+
 .topOverlay {
   position: absolute;
   top: calc(10px + env(safe-area-inset-top, 0px));
@@ -559,6 +563,11 @@
   color: var(--accent-orange);
 }
 
+.modeSwitchBtn:active,
+.iconBtn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
 .iconBtn {
   height: 34px;
   padding: 0 11px;
@@ -573,7 +582,7 @@
   align-items: center;
   gap: 6px;
   white-space: nowrap;
-  transition: border-color var(--transition-fast), color var(--transition-fast), background-color var(--transition-fast);
+  transition: border-color var(--transition-fast), color var(--transition-fast), background-color var(--transition-fast), transform 60ms ease-out;
 }
 
 .iconBtn:hover:not(:disabled) {
