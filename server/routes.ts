@@ -150,7 +150,8 @@ async function proxyWhepOffer(sdpOffer: string): Promise<{
     return { ok: false, status: 400, error: validated.error.issues[0]?.message || 'SDP inválida.' };
   }
 
-  const targetUrl = `${config.webrtcOrigin}${config.whepPath}`;
+  // const targetUrl = `${config.webrtcOrigin}${config.whepPath}`;
+  const targetUrl = "http://[2804:8c7c:a309:f00:9d7e:4be3:947d:d46c]:8889/cs2/whep";
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 5000);
 
