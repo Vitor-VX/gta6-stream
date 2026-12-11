@@ -56,13 +56,14 @@ export const KEY_TO_PAD_BIT: Record<string, number> = {
   KeyF: 0, // Triangle
   Digit1: 1, // R1
   Numpad1: 1, // R1 (numpad alias)
-  Digit2: 2, // L2
-  Numpad2: 2, // L2 (numpad alias)
+  Digit2: 3, // L1
+  Numpad2: 3, // L1 (numpad alias)
   ArrowUp: 5, // DpadUp
   ArrowDown: 6, // DpadDown
   ArrowLeft: 7, // DpadLeft
   ArrowRight: 8, // DpadRight
   KeyE: 9, // Auxiliar E (sem conflito com KeyR)
+  KeyQ: 13, // Auxiliar Q (sem conflito)
 };
 
 export const PAD_TO_BUTTON_BIT: Record<string, number> = {

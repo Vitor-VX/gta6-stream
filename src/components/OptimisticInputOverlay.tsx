@@ -20,6 +20,7 @@ interface OptimisticInputOverlayProps {
 }
 
 const KBM_CAP_CODES: Array<{ id: string; label: string }> = [
+  { id: 'KeyQ', label: 'Q' },
   { id: 'KeyW', label: 'W' },
   { id: 'KeyA', label: 'A' },
   { id: 'KeyS', label: 'S' },
@@ -29,6 +30,8 @@ const KBM_CAP_CODES: Array<{ id: string; label: string }> = [
   { id: 'KeyR', label: 'R' },
   { id: 'KeyF', label: 'F' },
   { id: 'KeyC', label: 'C' },
+  { id: 'Digit1', label: '1·R1' },
+  { id: 'Digit2', label: '2·L1' },
   { id: 'MouseLeft', label: 'LMB' },
   { id: 'MouseRight', label: 'RMB' },
 ];
@@ -48,7 +51,10 @@ const PAD_CAP_BUTTONS: Array<{ id: string; label: string }> = [
 function normalizeKeyCapId(code: string): string | null {
   if (code === 'ShiftLeft' || code === 'ShiftRight') return 'Shift';
   if (code === 'ControlLeft' || code === 'ControlRight' || code === 'KeyC') return 'KeyC';
+  if (code === 'Digit1' || code === 'Numpad1') return 'Digit1';
+  if (code === 'Digit2' || code === 'Numpad2') return 'Digit2';
   if (
+    code === 'KeyQ' ||
     code === 'KeyW' ||
     code === 'KeyA' ||
     code === 'KeyS' ||
