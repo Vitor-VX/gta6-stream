@@ -63,7 +63,6 @@ export const KEY_TO_PAD_BIT: Record<string, number> = {
   ArrowLeft: 7, // DpadLeft
   ArrowRight: 8, // DpadRight
   KeyE: 9, // Auxiliar E (sem conflito com KeyR)
-  KeyQ: 13, // Auxiliar Q (sem conflito)
 };
 
 export const PAD_TO_BUTTON_BIT: Record<string, number> = {

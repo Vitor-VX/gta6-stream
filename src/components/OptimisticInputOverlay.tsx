@@ -20,7 +20,6 @@ interface OptimisticInputOverlayProps {
 }
 
 const KBM_CAP_CODES: Array<{ id: string; label: string }> = [
-  { id: 'KeyQ', label: 'Q' },
   { id: 'KeyW', label: 'W' },
   { id: 'KeyA', label: 'A' },
   { id: 'KeyS', label: 'S' },
@@ -54,7 +53,6 @@ function normalizeKeyCapId(code: string): string | null {
   if (code === 'Digit1' || code === 'Numpad1') return 'Digit1';
   if (code === 'Digit2' || code === 'Numpad2') return 'Digit2';
   if (
-    code === 'KeyQ' ||
     code === 'KeyW' ||
     code === 'KeyA' ||
     code === 'KeyS' ||
